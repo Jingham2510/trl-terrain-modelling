@@ -1,0 +1,8 @@
+[package]
+name = "trl-terrain-modelling"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+rustgeomapping = {git = "https://github.com/Jingham2510/rustgeomapping"}

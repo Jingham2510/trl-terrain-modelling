@@ -53,6 +53,11 @@ impl ToolShape{
                         bbox_width += 1;
                     }
 
+                    if token == "X"{
+                        row.push(f32::NAN);
+                        continue
+                    }
+
                     row.push(token.parse::<f32>()?);
                 }
             }

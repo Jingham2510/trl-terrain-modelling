@@ -30,7 +30,9 @@ fn main() {
 
     let trajectory = load_trajectory("data/trajectory.txt").expect("Failed to load trajectory");
 
-    let tool = ToolShape::load_tool("data/sphere.txt");
+    let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
+
+    println!("{}", tool.bbox_width());
   
 }
 

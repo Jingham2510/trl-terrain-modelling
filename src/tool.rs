@@ -71,7 +71,19 @@ impl ToolShape{
             bbox_height,
             bbox_width
         })
+    }
 
+
+    pub fn geometery(&self) -> &Vec<Vec<f32>>{
+       return &self.geometery
+    }
+
+    pub fn bbox_height(&self) -> usize{
+        self.bbox_height
+    }
+
+    pub fn bbox_width(&self) -> usize{
+        self.bbox_width
     }
 
 }

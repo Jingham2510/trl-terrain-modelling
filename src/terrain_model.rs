@@ -140,7 +140,16 @@ impl ContactMap{
                if y < 0 || y >= self.map_height{
                     continue;
                 }
-                self.map[x as usize][y as usize] = ContactType::Tool(self.tool_shape.geometery()[i][j]);
+                
+                let tool_height = self.tool_shape.geometery()[i][j];
+
+                if tool_height.is_nan(){
+                     self.map[x as usize][y as usize]= ContactType::Empty 
+                }else{
+                    self.map[x as usize][y as usize] = ContactType::Tool(tool_height);
+                }
+
+                
             }
         }   
 
@@ -241,7 +250,7 @@ TODO:
             //self.step()?;
 
             //Save the heightmap 
-            self.contact_map.debug_save(&format!("hmap_{}", self.timestep))?;                   
+            self.debug_save(&format!("hmap_{}", self.timestep))?;
 
         }
 
@@ -262,6 +271,41 @@ TODO:
 
 
         todo!()
+    }
+
+
+
+    //Save the projection of the tool ontop of the heightmap
+    fn debug_save(&mut self, fp : &str) -> Result<(), anyhow::Error>{
+
+        //First create a copy of the current heightmap
+        let mut hmap_copy = self.soil_map.clone();
+
+        //Put the contact map on the heightmap as an overlay
+        for (x, row) in (&self.contact_map.map).iter().enumerate(){
+            for (y, pnt) in row.into_iter().enumerate(){
+                
+                match pnt{
+                    ContactType::Tool(height) => {
+
+
+
+                        hmap_copy.set_cell_height(x, y, *height);
+                    }
+
+                    //Otherwise do nothing
+                    _ => {}
+                }
+                
+            }
+        }
+
+
+        //Save the heightmap
+        hmap_copy.save_to_file(fp);
+
+
+        Ok(())
     }
 
 

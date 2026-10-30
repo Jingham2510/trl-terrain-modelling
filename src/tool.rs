@@ -91,4 +91,15 @@ impl ToolShape{
         self.bbox_width
     }
 
+
+    pub fn bbox_height_isize(&self) -> isize{
+        self.bbox_height as isize
+    }
+
+    pub fn bbox_width_isize(&self) -> isize{
+        self.bbox_width as isize
+    }
+
+
+
 }

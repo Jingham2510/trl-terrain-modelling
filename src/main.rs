@@ -18,6 +18,7 @@ use std::io::{BufRead, BufReader};
 use anyhow::Error;
 
 
+use crate::terrain_model::{TerrainModel, TerrainSim};
 use crate::tool::ToolShape;
 
 mod tool;
@@ -25,14 +26,25 @@ mod terrain_model;
 
 fn main() {
     
+    //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
 
+    //Load the trajectory
     let trajectory = load_trajectory("data/trajectory.txt").expect("Failed to load trajectory");
 
+    //Load the desired tool
     let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
 
-    println!("{}", tool.bbox_width());
+
+    let mut terrain_model = TerrainModel::create(30.0);
+
+    let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory);
+
+    terrain_sim.simulate();
+
+    
+    
   
 }
 

@@ -288,8 +288,6 @@ TODO:
                 match pnt{
                     ContactType::Tool(height) => {
 
-
-
                         hmap_copy.set_cell_height(x, y, *height);
                     }
 

@@ -28,7 +28,7 @@ impl TerrainModel{
 
 
 ///Determines
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum ContactType{
     ///The height of the tool cell
     Tool(f32),
@@ -293,7 +293,7 @@ TODO:
             self.compute_deformation(&collision_map)?;
 
             //Soil erosion
-            self.compute_erosion(&collision_map);
+            self.compute_erosion();
 
         }
         
@@ -470,26 +470,121 @@ TODO:
     }
 
     ///Compute the erosion between cells 
-    fn compute_erosion(&mut self, collision_map : &Vec<Vec<f32>>) -> Result<(), anyhow::Error>{
+    /// N.B. This is based on the method presented by W.Kim et als preprint (there is probably a more efficient way to compute)
+    /// Idea: check how much material is eroded (moved) and do it until there is none moved?
+    fn compute_erosion(&mut self) -> Result<(), anyhow::Error>{
 
-        let mut eroding = true;
+       
 
         let angle_of_repose = self.soil_model.repose_angle;
 
-        //Whilst there is still erosion happening
-        while eroding{
+        const CELL_SIZE : f32 = 0.001;
 
-            //Turn the flag off
-            eroding = false;
+        let dist_pushed = if self.first{
+            //Magic number (to be tuned?)
+            0.001
+        }else{
+            let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
+            let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index  - 1];
+
+            (((curr_pos.1 as isize - prev_pos.1 as isize).pow(2) + (curr_pos.0 as isize - prev_pos.0 as isize).pow(2)) as f32).sqrt()
+
+        };
+
+        //k comes from the paper as a twiddly number
+        let k = 0.5;
+        
+        for _ in 0..100{
+
+            //Create a proxy map to make the changes to without modifying the original
+            let mut proxy_map = self.soil_map.clone();
+
+            for (x, row) in self.soil_map.cells().iter().enumerate(){
+
+                //Check every surrounding cell
+                for (y, cell) in row.iter().enumerate(){
+
+                    //Check that the cell isn't currently being contacted - as no erosion can happen - check that the current cell has data in it
+                    if self.contact_map.map[x][y] != ContactType::Empty || self.soil_map.get_cell_height(x,y)?.is_nan(){
+                        //If in contact with the tool - cant take soil from it 
+                        continue
+                    }
 
 
-            //Check each cells value and its surrounding neighbours
+                    let mut height_delta = 0.0;                  
 
-                //Ignore cells out of bounds and cells that are collided with
+                    
 
+                    //Check that the cell is valid (i.e. in bounds and not being collided with)
+                    for i in -1..=1{
+
+                        let rel_x  = x as isize + i;
+                        //If the cell is out of width bounds
+                        if rel_x < 0 || rel_x > self.soil_map.width() as isize - 1{
+                            continue
+                        } 
+
+                        for j in -1..=1{
+
+                            let rel_y  = y as isize + j;
+                            //If the cell is out of height bounds
+                            if rel_y < 0 || rel_y > self.soil_map.height() as isize - 1{
+                                continue
+                            }
+
+                            let rel_x = rel_x as usize;
+                            let rel_y = rel_y as usize;
+
+                            //Check if the cell is in contact - or that the cell has data
+                            if self.contact_map.map[rel_x][rel_y] != ContactType::Empty || self.soil_map.get_cell_height(rel_x, rel_y)?.is_nan(){
+                                //If in contact with the tool - cant take soil from it 
+                                continue
+                            }
+
+                            //Otherwise check if the angle is steeper than the angle of repose
+                           
+
+                            let angle_diff = (self.soil_map.get_cell_height(rel_x, rel_y)? - self.soil_map.get_cell_height(x, y)?).atan2(CELL_SIZE * ((i *i + j*j) as f32).sqrt() as f32);
+
+
+                            if angle_diff < -angle_of_repose{
+                                height_delta += k*dist_pushed*(angle_diff + angle_of_repose);
+
+
+
+                            }else if angle_diff > angle_of_repose{
+
+                                height_delta += k*dist_pushed*(angle_diff - angle_of_repose);
+                            }                    
+
+
+                        }
+                    }
+
+                    
+                    //Take the mean 
+
+                    if height_delta != 0.0{
+                        //8 neighbours so scaled down by 8
+                        height_delta = (0.125) * height_delta;
+
+                        //Change the proxy map so that future calculations are unchanged (i.e. all updates done at once)
+                        proxy_map.set_cell_height(x, y, self.soil_map.get_cell_height(x, y)? + height_delta)?;
+
+
+                    }
+
+                 
+                }
+
+            }
+
+            //Set the soil map to be equal to the proxy map
+            self.soil_map = proxy_map;
 
 
         }
+
 
 
 

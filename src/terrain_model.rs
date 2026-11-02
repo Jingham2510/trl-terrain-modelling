@@ -75,6 +75,8 @@ struct ContactMap{
 
     ///The current position of the tool
     pos_index : usize
+
+
 }
 
 impl ContactMap{
@@ -100,6 +102,18 @@ impl ContactMap{
         Self { map, map_width : map_width as isize, map_height : map_height as isize, trajectory: traj, tool_shape, pos_index}
     }
 
+    pub fn tool_bounding_box(&self) -> [[isize;2];2]{
+
+        //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
+        let min_x = self.trajectory[self.pos_index].0 as isize - (self.tool_shape.bbox_width()/2) as isize;
+        let min_y = self.trajectory[self.pos_index].1 as isize - (self.tool_shape.bbox_height()/2) as isize;
+
+
+        [[min_x, min_x + self.tool_shape.bbox_width() as isize], [min_y, min_y + self.tool_shape.bbox_height() as isize]]
+
+
+    }
+
    
 
     ///Increase the tool position index and update the contact map
@@ -123,9 +137,7 @@ impl ContactMap{
         }
 
 
-        //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
-        let min_x = self.trajectory[self.pos_index].0 as isize - (self.tool_shape.bbox_width()/2) as isize;
-        let min_y = self.trajectory[self.pos_index].1 as isize - (self.tool_shape.bbox_height()/2) as isize;
+        let [[min_x, _], [min_y, _]] = self.tool_bounding_box();
 
 
         //Update the cells in the contact map 
@@ -155,6 +167,10 @@ impl ContactMap{
 
         Ok(false)
 
+    }
+
+    pub fn curr_depth(&self) -> f32{
+        self.trajectory[self.pos_index].2
     }
 
 
@@ -204,6 +220,9 @@ pub struct TerrainSim{
     ///The contact map that indicates where the tool is and where the trajectory is
     contact_map : ContactMap,
 
+    ///Indicates if there has been a collision
+    collision : bool,
+
 
     ///The current timestep of the model
     timestep :i32
@@ -219,7 +238,7 @@ impl TerrainSim{
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory);
 
 
-        Self { soil_map,  soil_model, contact_map, timestep: 0 }
+        Self { soil_map,  soil_model, contact_map, collision : false,timestep: 0 }
     }
 
 
@@ -239,15 +258,14 @@ TODO:
         self.contact_map.next_tool_pos(true)?;
 
         //Do the first step
-        //self.step()?;
-
-
+        self.step(true)?;
+        self.debug_save(&format!("hmap_{}", self.timestep))?;
 
         //Sim loop until the trajectory is done
         while false == self.contact_map.next_tool_pos(false).unwrap(){
             self.timestep += 1; 
             //Do a sim step
-            //self.step()?;
+            self.step(false)?;
 
             //Save the heightmap 
             self.debug_save(&format!("hmap_{}", self.timestep))?;
@@ -258,21 +276,177 @@ TODO:
     }
 
     ///Compute another simulation step
-    fn step(&mut self) -> Result<(), anyhow::Error>{
+    fn step(&mut self, first : bool) -> Result<(), anyhow::Error>{
+
+
+        self.collision = false;
 
         //Resolve collisions
+        let collision_map = self.resolve_collision()?;
+
+        //If there is a collision
+        if self.collision{
+        //Compute deformation (resolve the collision)
+            self.compute_deformation(collision_map, first)?;
+
+        }
+        //Soil erosion
 
 
-        //Compute deformation
-
-        //Resolve deformation
 
 
-
-
-        todo!()
+        Ok(())
     }
 
+
+    
+    ///Resolve the collision between the tool position and the soil
+    fn resolve_collision(&mut self) -> Result<Vec<Vec<f32>>, anyhow::Error>{
+
+        //Get the corners of the bounding box of the tool
+        let tool_bbox = self.contact_map.tool_bounding_box();
+
+        //Get the depth of the tool
+        let tool_depth = self.contact_map.curr_depth();
+        
+        let mut collision_map : Vec<Vec<f32>> = vec![vec![0.0; self.soil_map.width()]; self.soil_map.height()];;
+
+        //Check every cell in the terrain within the bounding box of the tool
+        for (i, x) in (tool_bbox[0][0]..tool_bbox[0][1]).enumerate(){
+
+            //Ignore out of bounds interactions
+            if x < 0 || x > self.soil_map.width() as isize{
+                continue
+            }
+
+            for (j, y) in (tool_bbox[1][0]..tool_bbox[1][1]).enumerate(){
+
+                //Ignore out of bound interactions
+                if y < 0 || y > self.soil_map.height() as isize{
+                    continue
+                }
+
+                let x = x as usize;
+                let y = y as usize;
+                
+                let tool_cell_depth = tool_depth - self.contact_map.tool_shape.geometery()[i][j];
+
+                let map_cell_depth = self.soil_map.get_cell_height(x , y)?;
+
+                //If the map is higher than the tool
+                if map_cell_depth > tool_cell_depth{
+                    //Lower it to the depth of the tool
+                    self.soil_map.set_cell_height(x, y, tool_cell_depth)?;
+
+                    //Indicate there has been a collision
+                    self.collision = true;
+
+                    //Compute how much soil is collided with
+                    collision_map[x][y] = map_cell_depth - tool_cell_depth
+                }
+            }
+
+
+        }
+
+
+        Ok(collision_map)
+
+    }
+
+    ///Compute the deformation caused by the collision
+    fn compute_deformation(&mut self, collision_map : Vec<Vec<f32>>, first :bool) -> Result<(), anyhow::Error>{
+
+
+        //Calculate the tool 2D direction (if required)
+        let displacement_direction : Option<f32> = if !first{
+            
+
+            //Get the current and previous positions
+            let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
+            let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index - 1];
+
+
+            Option::from(((curr_pos.1 as isize - prev_pos.1 as isize) as f32).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f32))
+
+
+        }else{
+            //Calculate the radial movement
+            None
+        };
+
+
+
+        //Go through every cell in the collision map
+        for (x, row) in collision_map.iter().enumerate(){
+
+            for (y, cell) in row.iter().enumerate(){    
+                //Ignore cells with 0 displaced soil
+                if *cell == 0.0{
+                    continue
+                }
+                 //If soil has been collided with - determine where it is displaced to
+
+
+                //*For now assuming no compression of the soil*
+
+                 if first{ //If the first placement
+                     //Move radially outward 
+
+
+
+                 }else{//Otherwise move in direction of tool
+
+                    //Given the direction of the tool - find the first cell in that direction from the current collision cell that isn't being collided with
+                    //(Similar to a raycast?)
+
+                    let mut magnitude : usize = 0;
+                    let direction = displacement_direction.expect("no direction!");
+
+                    loop{
+                        //Increase the magnitude of the move vector until it reaches a cell that hasn't been collided with
+                        magnitude += 1;
+
+                        //Get the relative cell position
+                        let [x, y] = [x as isize + (magnitude as f32 * direction.cos()) as isize,y as isize + (magnitude as f32 * direction.sin()) as isize ];
+
+                        //Check to see if it is outof bounds of the map (so we don't care)
+                        if x < 0 || x > self.soil_map.width() as isize - 1{
+                            break
+                        }
+
+                        if y < 0 || y > self.soil_map.height() as isize - 1{
+                            break
+                        }
+
+                        //Cast to usize to stop multiple casts
+                        let x = x as usize;
+                        let y = y as usize;
+
+                        //If there is no collision in the cell
+                        if collision_map[x][y] == 0.0{
+                            //Displace the sand to it
+                            self.soil_map.set_cell_height(x , y, self.soil_map.get_cell_height(x, y)? + *cell)?;
+
+                            break
+
+                        }
+                    }
+
+
+
+                 }
+
+            }
+
+        }
+
+           
+        Ok(())
+
+
+
+    }
 
 
     //Save the projection of the tool ontop of the heightmap
@@ -281,6 +455,9 @@ TODO:
         //First create a copy of the current heightmap
         let mut hmap_copy = self.soil_map.clone();
 
+         //Get the depth of the tool
+        let tool_depth = self.contact_map.curr_depth();
+
         //Put the contact map on the heightmap as an overlay
         for (x, row) in (&self.contact_map.map).iter().enumerate(){
             for (y, pnt) in row.into_iter().enumerate(){
@@ -288,7 +465,7 @@ TODO:
                 match pnt{
                     ContactType::Tool(height) => {
 
-                        hmap_copy.set_cell_height(x, y, *height);
+                        hmap_copy.set_cell_height(x, y, tool_depth - *height);
                     }
 
                     //Otherwise do nothing
@@ -321,13 +498,14 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
     const X_BASE : usize = 50;
     const Y_BASE : usize = 2550;
 
-    println!("{:?}", traj);
+    //Sandbed offset 
+
 
     let pixel_vec : Vec<(usize, usize, f32)> = traj.iter().filter_map(|(x, y, z)| {
     
         if let Some(x) = (*x as usize).checked_sub(X_BASE){
             if let Some(y) = Y_BASE.checked_sub(*y as usize){
-                Some((x, y, *z))
+                Some((x, y, *z / 1000.0))
             }else{
                 Option::None
             }

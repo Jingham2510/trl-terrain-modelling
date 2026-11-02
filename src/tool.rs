@@ -34,7 +34,7 @@ impl ToolShape{
         let tool_file = File::open(tool_fp)?;
 
         //Go through each line and load the file as a matrix
-        let mut line_reader = BufReader::new(tool_file);
+        let line_reader = BufReader::new(tool_file);
 
         let mut geometery : Vec<Vec<f32>> = vec![];
         let mut bbox_height: usize = 0;

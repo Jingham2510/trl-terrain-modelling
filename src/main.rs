@@ -37,7 +37,7 @@ fn main() {
     let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
 
 
-    let mut terrain_model = TerrainModel::create(30.0);
+    let mut terrain_model = TerrainModel::create((30.0_f32).to_radians());
 
     let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory);
 

@@ -494,7 +494,7 @@ impl TerrainSim{
         };
 
         //The number of iterations the erosion calc should do
-        let iterations = (dist_pushed.ceil() as usize * 10).clamp(1000,  10000);
+        let iterations = (dist_pushed.ceil() as usize * 10).clamp(10000,  100000);
 
         //Get the width and height of the soil map
         let (map_width, map_height) = (self.soil_map.width(), self.soil_map.height());
@@ -571,7 +571,7 @@ impl TerrainSim{
 
             //Settled
             if max_delta < EPS { break; }
-            
+
             cell_height.par_iter_mut().zip(delta.par_iter()).for_each(|(h, d)| *h += *d);
         }
 
@@ -660,7 +660,33 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
 
 
 ///Interpolate between trajectory points to add some more continuity to the simulation
-fn interpolate_traj(traj : Vec<(usize, usize, f32)>) -> Vec<(usize, usize, f32)>{
+fn interpolate_traj(traj : Vec<(usize, usize, f32)>, step_size : usize) -> Vec<(usize, usize, f32)>{
+
+
+    //Strategy 
+    //-Calculate euclidean distance between trajectory points and also direction
+    //Take x number of steps along that distance (based on the step size)
+    //At each step log that position as a trajectory position
+
+    //For every position in the trajectory
+    for i in 0..(traj.len() - 1){
+
+        //Current pos
+        let curr_pos =  traj[i];
+
+        //Next pos
+        let next_pos = traj[i+1];
+
+
+        //Calculate the distance between each point in the respective axis
+        let x_dist = next_pos.0 - curr_pos.0;
+        let y_dist = next_pos.1 - curr_pos.1;
+        let z_dist = next_pos.2 - curr_pos.2;
+
+
+
+    }
+
 
 
     todo!()

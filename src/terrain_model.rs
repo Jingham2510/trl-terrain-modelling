@@ -11,6 +11,8 @@ use crate::tool::ToolShape;
 
 use anyhow::bail;
 
+use rayon::prelude::*;
+
 ///A simplified terrain model - for topdown cell based modelling we only need a repose angle to model the erosion
 pub struct TerrainModel{
     ///The angle of repose in radians (for less computation)
@@ -245,27 +247,19 @@ impl TerrainSim{
     }
 
 
-    /*
-TODO:
---Trajectory locator
---Tool locator
--- SImulation step implementation
-*/
 
 
     ///Simulate the given terrain system
     pub fn simulate(&mut self) -> Result<(), anyhow::Error>{
 
-
         //Insert the tool into the contact map
         self.contact_map.next_tool_pos(true)?;
 
-        //Do the first step
+        //Do the first stepasd
         self.step()?;
-        self.debug_save(&format!("hmap_{}", self.timestep))?;
 
         //Sim loop until the trajectory is done
-        while false == self.contact_map.next_tool_pos(false).unwrap(){
+        while false == self.contact_map.next_tool_pos(false)?{
             self.timestep += 1; 
             //Do a sim step
             self.step()?;
@@ -293,8 +287,7 @@ TODO:
             self.compute_deformation(&collision_map)?;
 
             //Soil erosion
-            self.compute_erosion();
-
+            self.compute_erosion()?;
         }
         
 
@@ -315,13 +308,13 @@ TODO:
         //Get the depth of the tool
         let tool_depth = self.contact_map.curr_depth();
         
-        let mut collision_map : Vec<Vec<f32>> = vec![vec![0.0; self.soil_map.width()]; self.soil_map.height()];;
+        let mut collision_map : Vec<Vec<f32>> = vec![vec![0.0; self.soil_map.height()]; self.soil_map.width()];
 
         //Check every cell in the terrain within the bounding box of the tool
         for (i, x) in (tool_bbox[0][0]..tool_bbox[0][1]).enumerate(){
 
             //Ignore out of bounds interactions
-            if x < 0 || x > self.soil_map.width() as isize{
+            if x < 0 || x >= self.soil_map.width() as isize{
                 continue
             }
 
@@ -469,20 +462,29 @@ TODO:
 
     }
 
-    ///Compute the erosion between cells 
-    /// N.B. This is based on the method presented by W.Kim et als preprint (there is probably a more efficient way to compute)
-    /// Idea: check how much material is eroded (moved) and do it until there is none moved?
-    fn compute_erosion(&mut self) -> Result<(), anyhow::Error>{
 
+    ///Compute the soil erosion due to the angle of repose
+    fn compute_erosion(&mut self) -> Result<(), anyhow::Error> {
        
+        //Each cell is 1mm
+        const CELL: f32 = 0.001;
+        
+        //Minimum change required to indicate another iteration
+        const EPS: f32 = 1e-7;                       
 
-        let angle_of_repose = self.soil_model.repose_angle;
+        //Maximum slope 
+        let max_slope: f32 = self.soil_model.repose_angle.tan();
+        //Twiddle number from the paper (it's a gain)
+        let k = 0.5_f32;
 
-        const CELL_SIZE : f32 = 0.001;
+        //Maximum slopes for orthogonal cells and diagonal cells
+        let max_slope_orth = max_slope * CELL;
+        let max_slope_diag = max_slope * CELL * std::f32::consts::SQRT_2;
 
+         //Get the number of cells moved
         let dist_pushed = if self.first{
             //Magic number (to be tuned?)
-            0.001
+            1.0
         }else{
             let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index  - 1];
@@ -491,105 +493,98 @@ TODO:
 
         };
 
-        //k comes from the paper as a twiddly number
-        let k = 0.5;
+        //The number of iterations the erosion calc should do
+        let iterations = (dist_pushed.ceil() as usize * 10).clamp(1000,  10000);
+
+        //Get the width and height of the soil map
+        let (map_width, map_height) = (self.soil_map.width(), self.soil_map.height());
         
-        for _ in 0..100{
+        let stride = map_height + 2;                          // 1-cell padding all round
+        let len = (map_width + 2) * stride;
 
-            //Create a proxy map to make the changes to without modifying the original
-            let mut proxy_map = self.soil_map.clone();
-
-            for (x, row) in self.soil_map.cells().iter().enumerate(){
-
-                //Check every surrounding cell
-                for (y, cell) in row.iter().enumerate(){
-
-                    //Check that the cell isn't currently being contacted - as no erosion can happen - check that the current cell has data in it
-                    if self.contact_map.map[x][y] != ContactType::Empty || self.soil_map.get_cell_height(x,y)?.is_nan(){
-                        //If in contact with the tool - cant take soil from it 
-                        continue
-                    }
-
-
-                    let mut height_delta = 0.0;                  
-
-                    
-
-                    //Check that the cell is valid (i.e. in bounds and not being collided with)
-                    for i in -1..=1{
-
-                        let rel_x  = x as isize + i;
-                        //If the cell is out of width bounds
-                        if rel_x < 0 || rel_x > self.soil_map.width() as isize - 1{
-                            continue
-                        } 
-
-                        for j in -1..=1{
-
-                            let rel_y  = y as isize + j;
-                            //If the cell is out of height bounds
-                            if rel_y < 0 || rel_y > self.soil_map.height() as isize - 1{
-                                continue
-                            }
-
-                            let rel_x = rel_x as usize;
-                            let rel_y = rel_y as usize;
-
-                            //Check if the cell is in contact - or that the cell has data
-                            if self.contact_map.map[rel_x][rel_y] != ContactType::Empty || self.soil_map.get_cell_height(rel_x, rel_y)?.is_nan(){
-                                //If in contact with the tool - cant take soil from it 
-                                continue
-                            }
-
-                            //Otherwise check if the angle is steeper than the angle of repose
-                           
-
-                            let angle_diff = (self.soil_map.get_cell_height(rel_x, rel_y)? - self.soil_map.get_cell_height(x, y)?).atan2(CELL_SIZE * ((i *i + j*j) as f32).sqrt() as f32);
-
-
-                            if angle_diff < -angle_of_repose{
-                                height_delta += k*dist_pushed*(angle_diff + angle_of_repose);
-
-
-
-                            }else if angle_diff > angle_of_repose{
-
-                                height_delta += k*dist_pushed*(angle_diff - angle_of_repose);
-                            }                    
-
-
-                        }
-                    }
-
-                    
-                    //Take the mean 
-
-                    if height_delta != 0.0{
-                        //8 neighbours so scaled down by 8
-                        height_delta = (0.125) * height_delta;
-
-                        //Change the proxy map so that future calculations are unchanged (i.e. all updates done at once)
-                        proxy_map.set_cell_height(x, y, self.soil_map.get_cell_height(x, y)? + height_delta)?;
-
-
-                    }
-
-                 
+        // One-off copy into flat padded buffers to reduce soil map accesses
+        let mut cell_height = vec![0.0_f32; len];
+        let mut free_mask = vec![false; len];
+        for x in 0..map_width {
+            for y in 0..map_height {
+                let v = self.soil_map.get_cell_height(x, y)?;
+                let i = (x + 1) * stride + (y + 1);
+                if !v.is_nan() {
+                    cell_height[i] = v;
+                    free_mask[i] = self.contact_map.map[x][y] == ContactType::Empty;
                 }
-
             }
-
-            //Set the soil map to be equal to the proxy map
-            self.soil_map = proxy_map;
-
-
         }
 
+        let s = stride as isize;
+        // (offset, threshold) - slope mask
+        let slope_mask: [(isize, f32); 8] = [
+            (-s - 1, max_slope_diag), (-s, max_slope_orth), (-s + 1, max_slope_diag),
+            (-1, max_slope_orth),                     (1, max_slope_orth),
+            (s - 1, max_slope_diag),  (s, max_slope_orth),  (s + 1, max_slope_diag),
+        ];
 
+        //Total change
+        let mut delta = vec![0.0_f32; len];
 
+        //Erosion iteration
+        for _ in 0..iterations {
 
+            //Calculate the deltas (using rayons parlallelism)
+            let max_delta = delta
+                .par_chunks_mut(stride)
+                .enumerate()
+                .map(|(row, out)| {
+                    let mut local_max = 0.0_f32;
+                    if row == 0 || row == map_width + 1 { return local_max; }
+                    for col in 1..=map_height {
+                        //Get the position in the flat buffer
+                        let i = row * stride + col;
+                        out[col] = 0.0;
+                        //If the cell is not free (i.e. in contact with the tool)
+                        if !free_mask[i] { continue; }
+                        
+                        //Current height
+                        let curr_height = cell_height[i];
+
+                        let mut sum = 0.0_f32;
+                        
+                        
+                        for &(offset, threshold) in &slope_mask {
+                            let n = (i as isize + offset) as usize;
+                            if !free_mask[n] { continue; }
+                            let height_delta = cell_height[n] - curr_height;
+                            
+                            let excess = height_delta.abs() - threshold;
+                            if excess > EPS {
+                                sum += k * excess * height_delta.signum();
+                            }
+                        }
+
+                        let d = sum * 0.125;
+                        out[col] = d;
+                        local_max = local_max.max(d.abs());
+                    }
+                    local_max
+                })
+                .reduce(|| 0.0, f32::max);
+
+            //Settled
+            if max_delta < EPS { break; }
+            
+            cell_height.par_iter_mut().zip(delta.par_iter()).for_each(|(h, d)| *h += *d);
+        }
+
+        // Write back once
+        for x in 0..map_width {
+            for y in 0..map_height {
+                let i = (x + 1) * stride + (y + 1);
+                if free_mask[i] {
+                    self.soil_map.set_cell_height(x, y, cell_height[i])?;
+                }
+            }
+        }
         Ok(())
-
     }
 
 
@@ -664,6 +659,7 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
 }
 
 
+///Interpolate between trajectory points to add some more continuity to the simulation
 fn interpolate_traj(traj : Vec<(usize, usize, f32)>) -> Vec<(usize, usize, f32)>{
 
 

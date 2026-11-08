@@ -27,6 +27,12 @@ pub struct ToolShape{
 
 impl ToolShape{
 
+
+    ///Non-existant tool
+    pub fn no_tool() -> Self{
+        Self { geometery: vec![], bbox_width: 0, bbox_height: 0 }
+    }
+
     ///Load a tool from a filepath (similar to the heightmap loading operation)
     pub fn load_tool(tool_fp : &str) -> Result<Self, anyhow::Error>{
 

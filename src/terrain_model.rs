@@ -76,7 +76,8 @@ struct ContactMap{
     tool_shape : ToolShape,
 
     ///The current position of the tool
-    pos_index : usize
+    pos_index : usize,
+
 
 
 }
@@ -223,7 +224,6 @@ pub struct TerrainSim{
     ///The contact map that indicates where the tool is and where the trajectory is
     contact_map : ContactMap,
 
-
     ///Indicates if there has been a collision
     collision : bool,
 
@@ -231,8 +231,14 @@ pub struct TerrainSim{
     first : bool,
 
     ///The current timestep of the model
-    timestep :i32
+    timestep :i32,
         
+
+
+    ///Erosion gain
+    k : f32
+
+
 }
 
 
@@ -244,14 +250,17 @@ impl TerrainSim{
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory);
 
 
-        Self { soil_map,  soil_model, contact_map, collision : false, first : true, timestep: 0 }
+        Self { soil_map,  soil_model, contact_map, collision : false, first : true, timestep: 0, k : 0.5 }
+    }
+
+    pub fn set_k(&mut self, new_k :f32){
+        self.k = new_k
     }
 
 
 
-
     ///Simulate the given terrain system
-    pub fn simulate(&mut self) -> Result<(), anyhow::Error>{
+    pub fn simulate(&mut self, debug_fp : Option<&str>) -> Result<(), anyhow::Error>{
 
         //Insert the tool into the contact map
         self.contact_map.next_tool_pos(true)?;
@@ -265,13 +274,25 @@ impl TerrainSim{
             //Do a sim step
             self.step()?;
 
-            //Save the heightmap 
-            self.debug_save(&format!("hmap_{}", self.timestep))?;
+            //Only save the heightmap if a filepath is given
+            if debug_fp.is_some(){
+                 //Save the heightmap 
+                self.debug_save(&format!("{}_{}", debug_fp.unwrap(), self.timestep))?;
+            }         
 
         }
 
         Ok(())
     }
+
+    ///Simulate just erosion
+    pub fn sim_erosion(&mut self) -> Result<(), anyhow::Error>{
+
+        //Call the function once - as it has it's own internal loop
+        self.compute_erosion()
+
+    }
+
 
     ///Compute another simulation step
     fn step(&mut self) -> Result<bool, anyhow::Error>{
@@ -387,7 +408,6 @@ impl TerrainSim{
 
         };
 
-        ;
 
         //Go through every cell in the collision map
         for (x, row) in collision_map.iter().enumerate(){

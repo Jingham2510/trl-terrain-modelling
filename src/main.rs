@@ -26,6 +26,7 @@ mod terrain_model;
 
 fn main() {
     
+    /*
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -42,6 +43,7 @@ fn main() {
     let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory);
 
     terrain_sim.simulate();
+    */
 
     
     

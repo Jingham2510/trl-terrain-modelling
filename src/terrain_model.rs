@@ -93,8 +93,9 @@ impl ContactMap{
         //Convert the trajectory to a pixel space representation
         let traj = traj_to_pixel(trajectory);
 
+
         //Interpolate between the trajectory points to increase the fidelity of the simution
-        //let traj = interpolate_traj(traj);
+        let traj = interpolate_traj(traj, 5);
 
 
         //Set the tool to the starting index
@@ -587,6 +588,13 @@ impl TerrainSim{
         Ok(())
     }
 
+    ///Save the heightmap model - no tool involved
+    fn save_model_map(&mut self, fp : &str) -> Result<(), anyhow::Error>{
+
+        self.soil_map.save_to_file(fp)
+
+    }
+
 
     //Save the projection of the tool ontop of the heightmap
     fn debug_save(&mut self, fp : &str) -> Result<(), anyhow::Error>{
@@ -660,13 +668,17 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
 
 
 ///Interpolate between trajectory points to add some more continuity to the simulation
-fn interpolate_traj(traj : Vec<(usize, usize, f32)>, step_size : usize) -> Vec<(usize, usize, f32)>{
+fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> Vec<(usize, usize, f32)>{
 
 
     //Strategy 
     //-Calculate euclidean distance between trajectory points and also direction
     //Take x number of steps along that distance (based on the step size)
     //At each step log that position as a trajectory position
+
+
+    let mut interpolated_traj : Vec<(usize, usize, f32)> = vec![];
+
 
     //For every position in the trajectory
     for i in 0..(traj.len() - 1){
@@ -679,15 +691,57 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, step_size : usize) -> Vec<(
 
 
         //Calculate the distance between each point in the respective axis
-        let x_dist = next_pos.0 - curr_pos.0;
-        let y_dist = next_pos.1 - curr_pos.1;
+        let x_dist = next_pos.0 as isize - curr_pos.0 as isize;
+        let y_dist = next_pos.1 as isize - curr_pos.1 as isize;
         let z_dist = next_pos.2 - curr_pos.2;
 
+
+        //Calculate the size of each step for each axis
+
+        let x_step = x_dist/steps_between;
+        let y_step = y_dist/steps_between;
+        let z_step = z_dist/steps_between as f32;
+
+        println!("X:{}, Y:{}, Z:{}", x_step, y_step, z_step);
+
+
+        for j in 0..steps_between{
+
+            let new_x = curr_pos.0  as isize + x_step*j;
+            let new_y = curr_pos.1 as isize + y_step*j;
+            let new_z = curr_pos.2 + z_step * j as f32;
+
+            interpolated_traj.push((new_x as usize, new_y as usize, new_z))
+        }
 
 
     }
 
 
+    println!("interpolated trajectory length: {}", interpolated_traj.len());
 
-    todo!()
+
+    const DEBUG : bool = false;
+
+    //Save the interpolated trajectory to a text file
+    if DEBUG{
+
+        let fp = "data/interpolated_traj.txt";
+
+        let mut file = File::create_new(fp).expect("Failed to create file");
+
+        let mut file_string = String::new();
+    
+
+        for coord in &interpolated_traj{
+
+            file_string.push_str(&format!("({},{},{})\n", coord.0, coord.1, coord.2));
+        }
+
+        file.write_all(file_string.as_bytes());
+
+    }
+
+    interpolated_traj
+
 }

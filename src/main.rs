@@ -46,6 +46,7 @@ fn main() {
     */
 
     
+    column_k_test_loop("k_column_test/hmap", 0.01, 1.0);
     
   
 }
@@ -105,4 +106,44 @@ fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<(f32,f32,f32)>, a
 }
 
 
+///Test the effect of setting the k gain for erosion
+/// Erodes a singular column of terrain
+fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
 
+    let k_min = (k_min * 100.0) as i32;
+    let k_max = (k_max * 100.0) as i32;
+
+
+    for k in k_min..k_max{
+
+        //Calculate the k value
+        let k = k as f32 / 100.0;
+
+        //Create a heightmap
+        let mut base_map = Heightmap::new(1000, 1000);
+
+        //Create the column of terrain
+        base_map.set_all_cells(0.0);
+        base_map.set_cell_height(499, 499, 30.0);
+
+
+        //Create the terrain sim - no tool - no trajectory
+        let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f32).to_radians()), vec![]);
+
+        //Set the parametric k
+        sim.set_k(k);
+
+        //Do the erosion
+        sim.sim_erosion();
+
+        
+        //Save the solution
+        let filepath = format!("{}_{}", fp, k);
+        sim.save_model_map(&filepath);
+
+
+    }
+
+
+
+}

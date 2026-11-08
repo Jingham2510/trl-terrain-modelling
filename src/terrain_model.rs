@@ -91,12 +91,20 @@ impl ContactMap{
         let map = vec![vec![ContactType::Empty ; map_width]; map_height];
         
 
-        //Convert the trajectory to a pixel space representation
-        let traj = traj_to_pixel(trajectory);
+
+        let traj = if !trajectory.is_empty(){
+
+            //Convert the trajectory to a pixel space representation
+            let traj = traj_to_pixel(trajectory);
 
 
-        //Interpolate between the trajectory points to increase the fidelity of the simution
-        let traj = interpolate_traj(traj, 5);
+            //Interpolate between the trajectory points to increase the fidelity of the simution
+            interpolate_traj(traj, 5)
+
+        }else{
+            vec![(0_usize, 0_usize, 0.0_f32)]
+        };
+
 
 
         //Set the tool to the starting index
@@ -496,7 +504,7 @@ impl TerrainSim{
         //Maximum slope 
         let max_slope: f32 = self.soil_model.repose_angle.tan();
         //Twiddle number from the paper (it's a gain)
-        let k = 0.5_f32;
+        let k = self.k;
 
         //Maximum slopes for orthogonal cells and diagonal cells
         let max_slope_orth = max_slope * CELL;
@@ -609,7 +617,7 @@ impl TerrainSim{
     }
 
     ///Save the heightmap model - no tool involved
-    fn save_model_map(&mut self, fp : &str) -> Result<(), anyhow::Error>{
+    pub fn save_model_map(&mut self, fp : &str) -> Result<(), anyhow::Error>{
 
         self.soil_map.save_to_file(fp)
 

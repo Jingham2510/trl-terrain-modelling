@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader};
 ///A ToolShape represents the outline of a tool used to manipulate soil
 /// It is represented by a matrix that forms a bounding box
 /// and filled cells that indicate the distance the geoemetry is from the lowest cell (i.e. the depth of the tool)
+#[derive(Clone)]
 pub struct ToolShape{
 
     ///The cells representing the geometery of the tool

@@ -13,7 +13,7 @@
 /// This can be used as the basis for an optimisation problem (then maybe an ML solution?)
 
 use rustgeomapping::data_types::heightmap::Heightmap;
-use std::fs::{File,read};
+use std::fs::{self, File, read};
 use std::io::{BufRead, BufReader};
 use anyhow::Error;
 
@@ -46,7 +46,9 @@ fn main() {
     */
 
     
-    column_k_test_loop("k_column_test/hmap", 0.01, 1.0);
+    if let Err(e) = line_interpolation_k_test( 0.0, 0.6, 0, 15){
+        println!("Failed to run sim - {e}")
+    }
     
   
 }
@@ -128,7 +130,7 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
 
 
         //Create the terrain sim - no tool - no trajectory
-        let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f32).to_radians()), vec![]);
+        let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f32).to_radians()), vec![], None);
 
         //Set the parametric k
         sim.set_k(k);
@@ -144,6 +146,63 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
 
     }
 
+
+
+}
+
+
+///Straight line test
+/// Parameterised k and interpolation steps
+fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_max : isize) -> Result<(), anyhow::Error>{
+
+    //Pre-rangify 
+    let k_min = (k_min * 100.0) as i32;
+    let k_max = (k_max * 100.0) as i32;
+
+    //Load the tool
+    let tool = ToolShape::load_tool("tools/sphere.txt")?;
+
+    //Line trajectory (start and end point)
+    let line_traj = vec![(250.0 + 50.0, -(500.0 - 2550.0),  -50.0), (750.0 + 50.0,  -(500.0 - 2550.0) , -50.0)];
+
+    //Go through every step
+    for steps in steps_min..steps_max{
+
+        //Create the base folder
+        let base_fp = format!("results/line_inter_{}", steps);
+        fs::create_dir(&base_fp)?;
+
+        for k in (k_min..k_max).step_by(5){
+            //Calculate the k value
+            let k = k as f32 / 100.0;
+
+
+            //Create a heightmap at rest
+            let mut base_map = Heightmap::new(1000, 1000);
+            base_map.set_all_cells(0.0);
+           
+
+            //Create the terrain sim - no tool - no trajectory
+            let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f32).to_radians()), line_traj.clone(), Option::from(steps));
+
+            //Set the parametric k
+            sim.set_k(k);
+
+            sim.simulate(None)?;
+
+            
+            sim.save_model_map(&format!("{}/hmap_{}", base_fp, k))?;
+
+            println!("STEP:{} K:{} COMPLETE!", steps, k);
+
+        }
+
+
+    }
+
+
+
+    Ok(())
 
 
 }

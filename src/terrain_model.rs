@@ -84,7 +84,7 @@ struct ContactMap{
 
 impl ContactMap{
 
-    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<(f32, f32, f32)>) -> Self{
+    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<(f32, f32, f32)>, inter_steps : Option<isize>) -> Self{
 
 
         //Create the occupancy grid
@@ -96,14 +96,24 @@ impl ContactMap{
 
             //Convert the trajectory to a pixel space representation
             let traj = traj_to_pixel(trajectory);
+        
+            
 
 
             //Interpolate between the trajectory points to increase the fidelity of the simution
-            interpolate_traj(traj, 5)
+            let traj = if inter_steps.is_some() && inter_steps.unwrap() != 0{
+                interpolate_traj(traj, inter_steps.unwrap())
+            }else{
+                traj
+            };
+
+            traj
+            
 
         }else{
             vec![(0_usize, 0_usize, 0.0_f32)]
         };
+
 
 
 
@@ -252,10 +262,10 @@ pub struct TerrainSim{
 
 impl TerrainSim{
     ///Initialises the simulator
-    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<(f32, f32, f32)>) -> Self{
+    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<(f32, f32, f32)>, inter_steps : Option<isize>) -> Self{
 
         //Create the contact map
-        let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory);
+        let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory, inter_steps);
 
 
         Self { soil_map,  soil_model, contact_map, collision : false, first : true, timestep: 0, k : 0.5 }
@@ -273,14 +283,19 @@ impl TerrainSim{
         //Insert the tool into the contact map
         self.contact_map.next_tool_pos(true)?;
 
-        //Do the first stepasd
+        //Do the first step
         self.step()?;
+
+   
+
+        
 
         //Sim loop until the trajectory is done
         while false == self.contact_map.next_tool_pos(false)?{
             self.timestep += 1; 
             //Do a sim step
             self.step()?;
+
 
             //Only save the heightmap if a filepath is given
             if debug_fp.is_some(){
@@ -390,9 +405,8 @@ impl TerrainSim{
 
 
         //Calculate the tool 2D direction (if required)
-        let displacement_direction ={
-            
 
+        let displacement_direction = if !self.first{
             //Get the current and previous positions
             let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index - 1];
@@ -401,6 +415,8 @@ impl TerrainSim{
             ((curr_pos.1 as isize - prev_pos.1 as isize) as f32).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f32)
 
 
+        }else{
+            0.0
         };
 
         //If required get the centre cell of the tool
@@ -498,7 +514,7 @@ impl TerrainSim{
         //Each cell is 1mm
         const CELL: f32 = 0.001;
         
-        //Minimum change required to indicate another iteration
+        //Minimum change required to indicate another iteration required
         const EPS: f32 = 1e-7;                       
 
         //Maximum slope 
@@ -678,10 +694,14 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
 
 
     let pixel_vec : Vec<(usize, usize, f32)> = traj.iter().filter_map(|(x, y, z)| {
+
+       
     
         if let Some(x) = (*x as usize).checked_sub(X_BASE){
+
             if let Some(y) = Y_BASE.checked_sub(*y as usize){
                 Some((x, y, *z / 1000.0))
+
             }else{
                 Option::None
             }
@@ -730,9 +750,6 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
         let y_step = y_dist/steps_between;
         let z_step = z_dist/steps_between as f32;
 
-        println!("X:{}, Y:{}, Z:{}", x_step, y_step, z_step);
-
-
         for j in 0..steps_between{
 
             let new_x = curr_pos.0  as isize + x_step*j;
@@ -746,7 +763,7 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
     }
 
 
-    println!("interpolated trajectory length: {}", interpolated_traj.len());
+    //println!("interpolated trajectory length: {}", interpolated_traj.len());
 
 
     const DEBUG : bool = false;

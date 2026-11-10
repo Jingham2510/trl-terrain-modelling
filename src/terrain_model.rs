@@ -725,6 +725,9 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
     //At each step log that position as a trajectory position
 
 
+    let last = traj.last().unwrap();
+
+
     let mut interpolated_traj : Vec<(usize, usize, f32)> = vec![];
 
 
@@ -746,11 +749,11 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
 
         //Calculate the size of each step for each axis
 
-        let x_step = x_dist/steps_between;
-        let y_step = y_dist/steps_between;
-        let z_step = z_dist/steps_between as f32;
+        let x_step = x_dist/(steps_between + 1);
+        let y_step = y_dist/(steps_between + 1);
+        let z_step = z_dist/(steps_between as f32 + 1.0);
 
-        for j in 0..steps_between{
+        for j in 0..=steps_between{
 
             let new_x = curr_pos.0  as isize + x_step*j;
             let new_y = curr_pos.1 as isize + y_step*j;
@@ -762,7 +765,10 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
 
     }
 
+    //Remembering to put the last point in the trajectory in the trajectory
+    interpolated_traj.push(*last);
 
+    //println!("traj: {:?}", interpolated_traj);
     //println!("interpolated trajectory length: {}", interpolated_traj.len());
 
 

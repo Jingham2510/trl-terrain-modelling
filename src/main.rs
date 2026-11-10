@@ -46,7 +46,7 @@ fn main() {
     */
 
     
-    if let Err(e) = line_interpolation_k_test( 0.0, 0.6, 0, 15){
+    if let Err(e) = line_interpolation_k_test( 0.0, 0.65,0, 16){
         println!("Failed to run sim - {e}")
     }
     
@@ -172,6 +172,8 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
         let base_fp = format!("results/line_inter_{}", steps);
         fs::create_dir(&base_fp)?;
 
+     
+
         for k in (k_min..k_max).step_by(5){
             //Calculate the k value
             let k = k as f32 / 100.0;
@@ -181,10 +183,12 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
             let mut base_map = Heightmap::new(1000, 1000);
             base_map.set_all_cells(0.0);
            
+           
 
             //Create the terrain sim - no tool - no trajectory
             let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f32).to_radians()), line_traj.clone(), Option::from(steps));
 
+           
             //Set the parametric k
             sim.set_k(k);
 
@@ -196,6 +200,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
             println!("STEP:{} K:{} COMPLETE!", steps, k);
 
         }
+       
 
 
     }

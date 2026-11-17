@@ -34,8 +34,6 @@ impl TerrainModel{
 enum ContactType{
     ///The height of the tool cell
     Tool(f32),
-    ///An cell that the tool will follow
-    Trajectory,
     ///A nothing cell
     Empty
 }
@@ -77,7 +75,6 @@ struct ContactMap{
 
     ///The current position of the tool
     pos_index : usize,
-
 
 
 }
@@ -126,7 +123,7 @@ impl ContactMap{
 
     pub fn tool_bounding_box(&self) -> [[isize;2];2]{
 
-        //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
+         //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
         let min_x = self.trajectory[self.pos_index].0 as isize - (self.tool_shape.bbox_width()/2) as isize;
         let min_y = self.trajectory[self.pos_index].1 as isize - (self.tool_shape.bbox_height()/2) as isize;
 
@@ -147,8 +144,10 @@ impl ContactMap{
             self.pos_index += 1;
         }
 
-        if self.pos_index == self.trajectory.len(){
-            return Ok(true)
+        //If the final position in the trajectory - clear the map
+       if self.pos_index == self.trajectory.len() {
+            for row in self.map.iter_mut() { row.fill(ContactType::Empty); }
+            return Ok(true);
         }
 
         //Need to clear the current contact map (get rid of previous)
@@ -186,6 +185,8 @@ impl ContactMap{
                 
             }
         }   
+
+    
 
         Ok(false)
 
@@ -242,8 +243,8 @@ pub struct TerrainSim{
     ///The contact map that indicates where the tool is and where the trajectory is
     contact_map : ContactMap,
 
-    ///Indicates if there has been a collision
-    collision : bool,
+    ///Indicates if the tool is in contact with the soil
+    in_contact : bool,
 
     ///Indicates if its the first of a collision set
     first : bool,
@@ -268,7 +269,7 @@ impl TerrainSim{
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory, inter_steps);
 
 
-        Self { soil_map,  soil_model, contact_map, collision : false, first : true, timestep: 0, k : 0.5 }
+        Self { soil_map,  soil_model, contact_map, in_contact : false, first : true, timestep: 0, k : 0.5 }
     }
 
     pub fn set_k(&mut self, new_k :f32){
@@ -284,11 +285,7 @@ impl TerrainSim{
         self.contact_map.next_tool_pos(true)?;
 
         //Do the first step
-        self.step()?;
-
-   
-
-        
+        self.step()?;        
 
         //Sim loop until the trajectory is done
         while false == self.contact_map.next_tool_pos(false)?{
@@ -304,6 +301,10 @@ impl TerrainSim{
             }         
 
         }
+
+        //Do a final erosion step after the tool is removed (step back to avoid going over bounds)
+        self.contact_map.pos_index -= 1;
+        self.compute_erosion()?;
 
         Ok(())
     }
@@ -321,25 +322,22 @@ impl TerrainSim{
     fn step(&mut self) -> Result<bool, anyhow::Error>{
 
 
-        self.collision = false;
-
+        let was_in_contact = self.in_contact;
         //Resolve collisions
         let collision_map = self.resolve_collision()?;
 
-        //If there is a collision
-        if self.collision{
-            //Compute deformation (resolve the collision)
-            self.compute_deformation(&collision_map)?;
+   
 
-            //Soil erosion
+        if self.in_contact || was_in_contact {
+            self.compute_deformation(&collision_map)?;
             self.compute_erosion()?;
         }
-        
 
         //If there is no collision assume that the tool is going to be reinserted (logic check is more complex for tool with direction but not reinsertion)
-        self.first = !self.collision;
+        self.first = !self.in_contact;
 
-        Ok(!self.collision)
+
+        Ok(!self.in_contact)
     }
 
 
@@ -355,6 +353,8 @@ impl TerrainSim{
         
         let mut collision_map : Vec<Vec<f32>> = vec![vec![0.0; self.soil_map.height()]; self.soil_map.width()];
 
+        let mut in_contact = false;
+
         //Check every cell in the terrain within the bounding box of the tool
         for (i, x) in (tool_bbox[0][0]..tool_bbox[0][1]).enumerate(){
 
@@ -366,7 +366,7 @@ impl TerrainSim{
             for (j, y) in (tool_bbox[1][0]..tool_bbox[1][1]).enumerate(){
 
                 //Ignore out of bound interactions
-                if y < 0 || y > self.soil_map.height() as isize{
+                if y < 0 || y >= self.soil_map.height() as isize{
                     continue
                 }
 
@@ -377,17 +377,21 @@ impl TerrainSim{
 
                 let map_cell_depth = self.soil_map.get_cell_height(x , y)?;
 
+                if map_cell_depth >= tool_cell_depth - 1e-6 {
+                    in_contact = true;
+                }
+
                 //If the map is higher than the tool
                 if map_cell_depth > tool_cell_depth{
                     //Lower it to the depth of the tool
-                    self.soil_map.set_cell_height(x, y, tool_cell_depth)?;
-
-                    //Indicate there has been a collision
-                    self.collision = true;
+                    self.soil_map.set_cell_height(x, y, tool_cell_depth)?;                    
 
                     //Compute how much soil is collided with
                     collision_map[x][y] = map_cell_depth - tool_cell_depth
                 }
+
+                self.in_contact = in_contact;
+
             }
 
 
@@ -424,7 +428,6 @@ impl TerrainSim{
             
             //Get the bounding box
             let tool_bbox = self.contact_map.tool_bounding_box();
-
 
             [((tool_bbox[0][0] + tool_bbox[0][1])/2) as usize, ((tool_bbox[1][0] + tool_bbox[1][1])/2) as usize]
 
@@ -496,9 +499,7 @@ impl TerrainSim{
                     }
                 }
 
-
-
-                 }
+                }
 
             }
 
@@ -543,6 +544,37 @@ impl TerrainSim{
 
         //Get the width and height of the soil map
         let (map_width, map_height) = (self.soil_map.width(), self.soil_map.height());
+
+
+        //Calculate the region to be eroded - based on previous and current tool location
+        //A bounding box that contains the previous and current tool boxes is used to ensure that erosion occurs
+        let tool_bounds = self.contact_map.tool_bounding_box();
+        const AOI_PADDING : isize = 100;
+
+        // Previous box: current box shifted back by the step just taken
+        let (mut min_x, mut max_x) = (tool_bounds[0][0], tool_bounds[0][1] -1);
+        let (mut min_y, mut max_y) = (tool_bounds[1][0], tool_bounds[1][1] - 1);
+
+        if self.contact_map.pos_index > 0 {
+            let curr = self.contact_map.trajectory[self.contact_map.pos_index];
+            let prev = self.contact_map.trajectory[self.contact_map.pos_index - 1];
+            let dx = prev.0 as isize - curr.0 as isize;
+            let dy = prev.1 as isize - curr.1 as isize;
+
+            // Union with the shifted box
+            min_x = min_x.min(tool_bounds[0][0] + dx);
+            max_x = max_x.max(tool_bounds[0][1] + dx);
+            min_y = min_y.min(tool_bounds[1][0] + dy);
+            max_y = max_y.max(tool_bounds[1][1] + dy);
+        }
+
+        // Then pad and clamp exactly as before
+        let (mw, mh) = (map_width as isize, map_height as isize);
+        let row_min = (min_x + 1 - AOI_PADDING).clamp(1, mw) as usize;
+        let row_max = (max_x + 1 + AOI_PADDING).clamp(1, mw) as usize;
+        let col_min = (min_y + 1 - AOI_PADDING).clamp(1, mh) as usize;
+        let col_max = (max_y + 1 + AOI_PADDING).clamp(1, mh) as usize;
+
         
         let stride = map_height + 2;                          // 1-cell padding all round
         let len = (map_width + 2) * stride;
@@ -550,13 +582,21 @@ impl TerrainSim{
         // One-off copy into flat padded buffers to reduce soil map accesses
         let mut cell_height = vec![0.0_f32; len];
         let mut free_mask = vec![false; len];
+        let tool_depth = self.contact_map.curr_depth();
         for x in 0..map_width {
             for y in 0..map_height {
                 let v = self.soil_map.get_cell_height(x, y)?;
                 let i = (x + 1) * stride + (y + 1);
                 if !v.is_nan() {
                     cell_height[i] = v;
-                    free_mask[i] = self.contact_map.map[x][y] == ContactType::Empty;
+                    free_mask[i] = match self.contact_map.map[x][y] {
+                            ContactType::Empty => true,
+                            ContactType::Tool(h) => {
+                                // Tool underside at this cell; free if soil is clearly below it
+                                let tool_cell_depth = tool_depth - h;
+                                v < tool_cell_depth - 1e-6
+                            }
+                        };
                 }
             }
         }
@@ -575,14 +615,15 @@ impl TerrainSim{
         //Erosion iteration
         for _ in 0..iterations {
 
-            //Calculate the deltas (using rayons parlallelism)
-            let max_delta = delta
-                .par_chunks_mut(stride)
-                .enumerate()
-                .map(|(row, out)| {
+            //Calculate the deltas (using rayons parlallelism - and an isolated area to calculate over)
+            let max_delta =delta[row_min * stride..(row_max + 1) * stride]
+                                .par_chunks_mut(stride)
+                                .enumerate()
+                                .map(|(r, out)| {
+                    let row = r + row_min;
                     let mut local_max = 0.0_f32;
-                    if row == 0 || row == map_width + 1 { return local_max; }
-                    for col in 1..=map_height {
+                  
+                    for col in col_min..=col_max {
                         //Get the position in the flat buffer
                         let i = row * stride + col;
                         out[col] = 0.0;
@@ -617,15 +658,22 @@ impl TerrainSim{
             //Settled
             if max_delta < EPS { break; }
 
-            cell_height.par_iter_mut().zip(delta.par_iter()).for_each(|(h, d)| *h += *d);
+            cell_height
+            .par_chunks_mut(stride)
+            .zip(delta.par_chunks(stride))
+            .enumerate()
+            .for_each(|(row, (h, d))| {
+                if row < row_min || row > row_max {return;}
+                for col in col_min..=col_max {h[col] += d[col]; }
+            });
         }
 
-        // Write back once
-        for x in 0..map_width {
-            for y in 0..map_height {
-                let i = (x + 1) * stride + (y + 1);
+        // Write back once -- only need to write to cells that are around the tool that could potentially erode
+        for row in row_min..=row_max {
+            for col in col_min..=col_max {
+                let i = row * stride + col;
                 if free_mask[i] {
-                    self.soil_map.set_cell_height(x, y, cell_height[i])?;
+                    self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
                 }
             }
         }

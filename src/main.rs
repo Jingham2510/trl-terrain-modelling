@@ -16,7 +16,7 @@ use rustgeomapping::data_types::heightmap::Heightmap;
 use std::fs::{self, File, read};
 use std::io::{BufRead, BufReader};
 use anyhow::Error;
-
+use std::time::Instant;
 
 use crate::terrain_model::{TerrainModel, TerrainSim};
 use crate::tool::ToolShape;
@@ -26,7 +26,6 @@ mod terrain_model;
 
 fn main() {
     
-    /*
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -40,15 +39,19 @@ fn main() {
 
     let mut terrain_model = TerrainModel::create((30.0_f32).to_radians());
 
-    let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory);
+    let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(1));
 
-    terrain_sim.simulate();
-    */
 
-    
-    if let Err(e) = line_interpolation_k_test( 0.0, 0.65,0, 16){
-        println!("Failed to run sim - {e}")
-    }
+    let start = Instant::now();
+
+    terrain_sim.simulate(None);
+
+    let finish = Instant::now();
+
+    terrain_sim.save_model_map("results/hmap_0");
+
+    println!("Simulation took {} seconds", (finish-start).as_secs());
+
     
   
 }
@@ -199,9 +202,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
 
             println!("STEP:{} K:{} COMPLETE!", steps, k);
 
-        }
-       
-
+        }    
 
     }
 

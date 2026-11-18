@@ -14,7 +14,7 @@
 
 use rustgeomapping::data_types::heightmap::Heightmap;
 use std::fs::{self, File, read};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use anyhow::Error;
 use std::time::Instant;
 
@@ -23,8 +23,11 @@ use crate::tool::ToolShape;
 
 mod tool;
 mod terrain_model;
+mod trajectory_optimiser;
 
 fn main() {
+
+    /*
     
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
@@ -51,6 +54,9 @@ fn main() {
     terrain_sim.save_model_map("results/hmap_0");
 
     println!("Simulation took {} seconds", (finish-start).as_secs());
+    */
+
+    padding_test(0, 150);
 
     
   
@@ -136,7 +142,7 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
         let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f32).to_radians()), vec![], None);
 
         //Set the parametric k
-        sim.set_k(k);
+        sim.set_erosion_gain(k);
 
         //Do the erosion
         sim.sim_erosion();
@@ -166,7 +172,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
     let tool = ToolShape::load_tool("tools/sphere.txt")?;
 
     //Line trajectory (start and end point)
-    let line_traj = vec![(250.0 + 50.0, -(500.0 - 2550.0),  -50.0), (750.0 + 50.0,  -(500.0 - 2550.0) , -50.0)];
+    let line_traj = vec![[250.0 + 50.0, -(500.0 - 2550.0),  -50.0], [750.0 + 50.0,  -(500.0 - 2550.0) , -50.0]];
 
     //Go through every step
     for steps in steps_min..steps_max{
@@ -193,7 +199,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
 
            
             //Set the parametric k
-            sim.set_k(k);
+            sim.set_erosion_gain(k);
 
             sim.simulate(None)?;
 
@@ -211,4 +217,61 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
     Ok(())
 
 
+}
+
+
+///Sweep through padding sizes for the erosion - also tracking the amount of time required for each simulation
+pub fn padding_test(padding_min : isize, padding_max : isize){
+
+    //Load the tool
+    let tool = ToolShape::load_tool("tools/sphere.txt").unwrap();
+
+    //Line trajectory (start and end point)
+    let line_traj = vec![[250.0 + 50.0, -(500.0 - 2550.0),  -50.0], [750.0 + 50.0,  -(500.0 - 2550.0) , -50.0]];
+
+    //Create the base folder
+    let base_fp = format!("results/padding_test");
+    fs::create_dir(&base_fp);
+
+    //Create the timing data file
+    let timing_fp = format!("{}/timing.csv", base_fp);
+    let mut timing_file = File::create_new(timing_fp).unwrap();
+    timing_file.write_all("padding,seconds\n".as_bytes());
+
+    for padding in padding_min..=padding_max {
+
+
+        //Create a heightmap at rest
+        let mut base_map = Heightmap::new(1000, 1000);
+        base_map.set_all_cells(0.0);
+        
+        
+
+        //Create the terrain sim - no tool - no trajectory
+        let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f32).to_radians()), line_traj.clone(), Option::from(10));
+
+        
+        //Set the parametric k
+        sim.set_erosion_padding(padding);
+
+
+        let start = Instant::now();
+
+        sim.simulate(None);
+
+        let stop = Instant::now();
+
+        let seconds = (stop - start).as_secs_f64();
+
+        let seconds_line = format!("{},{}\n", padding,seconds);
+        timing_file.write_all(seconds_line.as_bytes());
+
+
+        sim.save_model_map(&format!("{}/hmap_{}", base_fp, padding));
+
+        println!("Padding {} COMPLETE - took {} seconds", padding, seconds);
+
+    }    
+
+    
 }

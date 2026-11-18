@@ -81,7 +81,7 @@ struct ContactMap{
 
 impl ContactMap{
 
-    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<(f32, f32, f32)>, inter_steps : Option<isize>) -> Self{
+    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<[f32;3]>, inter_steps : Option<isize>) -> Self{
 
 
         //Create the occupancy grid
@@ -119,6 +119,25 @@ impl ContactMap{
 
 
         Self { map, map_width : map_width as isize, map_height : map_height as isize, trajectory: traj, tool_shape, pos_index}
+    }
+
+    ///Set a new trajectory for the contact map
+    pub fn set_trajectory(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>){
+
+        //Convert the new trajectory to pixels
+        let traj = traj_to_pixel(trajectory);
+
+        //Interpolate the trajectory if required
+        if let Some(interpolation_steps) = interpolation_steps{
+            self.trajectory = interpolate_traj(traj, interpolation_steps);
+        }else{
+            self.trajectory = traj
+        }
+
+        
+
+
+
     }
 
     pub fn tool_bounding_box(&self) -> [[isize;2];2]{
@@ -241,7 +260,7 @@ pub struct TerrainSim{
     soil_model : TerrainModel,
 
     ///The contact map that indicates where the tool is and where the trajectory is
-    contact_map : ContactMap,
+    pub contact_map : ContactMap,
 
     ///Indicates if the tool is in contact with the soil
     in_contact : bool,
@@ -253,27 +272,43 @@ pub struct TerrainSim{
     timestep :i32,
         
 
-
     ///Erosion gain
-    k : f32
+    erosion_gain : f32,
 
-
+    ///Erosion padding 
+    erosion_padding : isize
 }
 
 
 impl TerrainSim{
     ///Initialises the simulator
-    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<(f32, f32, f32)>, inter_steps : Option<isize>) -> Self{
+    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<[f32;3]>, inter_steps : Option<isize>) -> Self{
 
         //Create the contact map
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory, inter_steps);
 
 
-        Self { soil_map,  soil_model, contact_map, in_contact : false, first : true, timestep: 0, k : 0.5 }
+        Self { soil_map,  soil_model, contact_map, in_contact : false, first : true, timestep: 0, erosion_gain : 0.5 , erosion_padding : 75}
     }
 
-    pub fn set_k(&mut self, new_k :f32){
-        self.k = new_k
+    ///Set the erosion gain of the simulation
+    pub fn set_erosion_gain(&mut self, new_gain :f32){
+        self.erosion_gain = new_gain
+    }
+
+    ///Set the erosion padding of the simulation
+    pub fn set_erosion_padding(&mut self, new_padding : isize){
+        self.erosion_padding = new_padding
+    }
+
+    ///Set the soil map (useful when optimising)
+    pub fn set_map(&mut self, soil_map : Heightmap){
+        self.soil_map = soil_map;
+    }
+
+    ///Get the soil map
+    pub fn get_map(&self) -> Heightmap{
+        self.soil_map.clone()
     }
 
 
@@ -390,12 +425,13 @@ impl TerrainSim{
                     collision_map[x][y] = map_cell_depth - tool_cell_depth
                 }
 
-                self.in_contact = in_contact;
-
+                
             }
 
-
         }
+
+        self.in_contact = in_contact;
+
 
 
 
@@ -416,7 +452,7 @@ impl TerrainSim{
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index - 1];
 
 
-            ((curr_pos.1 as isize - prev_pos.1 as isize) as f32).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f32)
+            ((curr_pos.1 - prev_pos.1) as f32).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f32)
 
 
         }else{
@@ -521,7 +557,7 @@ impl TerrainSim{
         //Maximum slope 
         let max_slope: f32 = self.soil_model.repose_angle.tan();
         //Twiddle number from the paper (it's a gain)
-        let k = self.k;
+        let k = self.erosion_gain;
 
         //Maximum slopes for orthogonal cells and diagonal cells
         let max_slope_orth = max_slope * CELL;
@@ -535,7 +571,7 @@ impl TerrainSim{
             let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index  - 1];
 
-            (((curr_pos.1 as isize - prev_pos.1 as isize).pow(2) + (curr_pos.0 as isize - prev_pos.0 as isize).pow(2)) as f32).sqrt()
+            (((curr_pos.1 - prev_pos.1).pow(2) + (curr_pos.0 - prev_pos.0).pow(2)) as f32).sqrt()
 
         };
 
@@ -549,7 +585,7 @@ impl TerrainSim{
         //Calculate the region to be eroded - based on previous and current tool location
         //A bounding box that contains the previous and current tool boxes is used to ensure that erosion occurs
         let tool_bounds = self.contact_map.tool_bounding_box();
-        const AOI_PADDING : isize = 100;
+        
 
         // Previous box: current box shifted back by the step just taken
         let (mut min_x, mut max_x) = (tool_bounds[0][0], tool_bounds[0][1] -1);
@@ -570,13 +606,13 @@ impl TerrainSim{
 
         // Then pad and clamp exactly as before
         let (mw, mh) = (map_width as isize, map_height as isize);
-        let row_min = (min_x + 1 - AOI_PADDING).clamp(1, mw) as usize;
-        let row_max = (max_x + 1 + AOI_PADDING).clamp(1, mw) as usize;
-        let col_min = (min_y + 1 - AOI_PADDING).clamp(1, mh) as usize;
-        let col_max = (max_y + 1 + AOI_PADDING).clamp(1, mh) as usize;
+        let row_min = (min_x + 1 - self.erosion_padding).clamp(1, mw) as usize;
+        let row_max = (max_x + 1 + self.erosion_padding).clamp(1, mw) as usize;
+        let col_min = (min_y + 1 - self.erosion_padding).clamp(1, mh) as usize;
+        let col_max = (max_y + 1 + self.erosion_padding).clamp(1, mh) as usize;
 
-        
-        let stride = map_height + 2;                          // 1-cell padding all round
+        // 1-cell padding all round
+        let stride = map_height + 2;                          
         let len = (map_width + 2) * stride;
 
         // One-off copy into flat padded buffers to reduce soil map accesses
@@ -732,7 +768,7 @@ impl TerrainSim{
 
 
  ///Convert a world-space trajectory into a pixel trajectory
-fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
+fn traj_to_pixel(traj : Vec<[f32;3]>) -> Vec<(usize, usize, f32)>{
 
     //The transformation is based on the constants used in the heightmap generator
     const X_BASE : usize = 50;
@@ -741,7 +777,7 @@ fn traj_to_pixel(traj : Vec<(f32, f32, f32)>) -> Vec<(usize, usize, f32)>{
     //Sandbed offset 
 
 
-    let pixel_vec : Vec<(usize, usize, f32)> = traj.iter().filter_map(|(x, y, z)| {
+    let pixel_vec : Vec<(usize, usize, f32)> = traj.iter().filter_map(|[x, y, z]| {
 
        
     
@@ -790,8 +826,8 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
 
 
         //Calculate the distance between each point in the respective axis
-        let x_dist = next_pos.0 as isize - curr_pos.0 as isize;
-        let y_dist = next_pos.1 as isize - curr_pos.1 as isize;
+        let x_dist = (next_pos.0 - curr_pos.0) as isize ;
+        let y_dist = (next_pos.1  - curr_pos.1) as isize ;
         let z_dist = next_pos.2 - curr_pos.2;
 
 

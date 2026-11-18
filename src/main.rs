@@ -28,7 +28,6 @@ mod trajectory_optimiser;
 fn main() {
 
     /*
-    
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -78,12 +77,12 @@ fn load_hmaps(current_fp : &str, target_fp : &str) -> Result<[Heightmap;2], anyh
 
 
 ///Load a trajectory as an initial guess 
-fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<(f32,f32,f32)>, anyhow::Error>{
+fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<[f32;3]>, anyhow::Error>{
 
     //Open the file
     let traj_file = File::open(initial_trajectory_fp)?;
 
-    let mut trajectory : Vec<(f32, f32, f32)> = vec![];
+    let mut trajectory : Vec<[f32;3]> = vec![];
 
     //Go line by line to get each waypoint
     for line in BufReader::new(traj_file).lines(){
@@ -98,7 +97,7 @@ fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<(f32,f32,f32)>, a
             let coords : Vec<&str> = stripped.split(",").collect();
 
             //Place these in the trajectory
-            trajectory.push((coords[0].parse()?, coords[1].parse()?,coords[2].parse()?))
+            trajectory.push([coords[0].parse()?, coords[1].parse()?,coords[2].parse()?])
 
 
         }else{

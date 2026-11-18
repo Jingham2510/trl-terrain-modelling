@@ -143,6 +143,7 @@ impl ContactMap{
     pub fn tool_bounding_box(&self) -> [[isize;2];2]{
 
          //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
+         //Calculate the position of the bounding box of the tool (using isize as we don't mind negative here)
         let min_x = self.trajectory[self.pos_index].0 as isize - (self.tool_shape.bbox_width()/2) as isize;
         let min_y = self.trajectory[self.pos_index].1 as isize - (self.tool_shape.bbox_height()/2) as isize;
 
@@ -416,6 +417,10 @@ impl TerrainSim{
                     in_contact = true;
                 }
 
+                if map_cell_depth >= tool_cell_depth - 1e-6 {
+                    in_contact = true;
+                }
+
                 //If the map is higher than the tool
                 if map_cell_depth > tool_cell_depth{
                     //Lower it to the depth of the tool
@@ -424,12 +429,10 @@ impl TerrainSim{
                     //Compute how much soil is collided with
                     collision_map[x][y] = map_cell_depth - tool_cell_depth
                 }
+                }
 
-                
             }
-
-        }
-
+        
         self.in_contact = in_contact;
 
 
@@ -439,6 +442,7 @@ impl TerrainSim{
         Ok(collision_map)
 
     }
+    
 
     ///Compute the deformation caused by the collision
     fn compute_deformation(&mut self, collision_map : &Vec<Vec<f32>>) -> Result<(), anyhow::Error>{
@@ -619,12 +623,21 @@ impl TerrainSim{
         let mut cell_height = vec![0.0_f32; len];
         let mut free_mask = vec![false; len];
         let tool_depth = self.contact_map.curr_depth();
+        let tool_depth = self.contact_map.curr_depth();
         for x in 0..map_width {
             for y in 0..map_height {
                 let v = self.soil_map.get_cell_height(x, y)?;
                 let i = (x + 1) * stride + (y + 1);
                 if !v.is_nan() {
                     cell_height[i] = v;
+                    free_mask[i] = match self.contact_map.map[x][y] {
+                            ContactType::Empty => true,
+                            ContactType::Tool(h) => {
+                                // Tool underside at this cell; free if soil is clearly below it
+                                let tool_cell_depth = tool_depth - h;
+                                v < tool_cell_depth - 1e-6
+                            }
+                        };
                     free_mask[i] = match self.contact_map.map[x][y] {
                             ContactType::Empty => true,
                             ContactType::Tool(h) => {
@@ -702,19 +715,30 @@ impl TerrainSim{
                 if row < row_min || row > row_max {return;}
                 for col in col_min..=col_max {h[col] += d[col]; }
             });
+            cell_height
+            .par_chunks_mut(stride)
+            .zip(delta.par_chunks(stride))
+            .enumerate()
+            .for_each(|(row, (h, d))| {
+                if row < row_min || row > row_max {return;}
+                for col in col_min..=col_max {h[col] += d[col]; }
+            });
         }
 
         // Write back once -- only need to write to cells that are around the tool that could potentially erode
         for row in row_min..=row_max {
-            for col in col_min..=col_max {
-                let i = row * stride + col;
-                if free_mask[i] {
-                    self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
+                for col in col_min..=col_max {
+                    let i = row * stride + col;
+                    if free_mask[i] {
+                        self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
+                        self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
+                    }
                 }
             }
-        }
+
         Ok(())
     }
+
 
     ///Save the heightmap model - no tool involved
     pub fn save_model_map(&mut self, fp : &str) -> Result<(), anyhow::Error>{

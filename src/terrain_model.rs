@@ -289,7 +289,7 @@ impl TerrainSim{
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory, inter_steps);
 
 
-        Self { soil_map,  soil_model, contact_map, in_contact : false, first : true, timestep: 0, erosion_gain : 0.5 , erosion_padding : 75}
+        Self { soil_map,  soil_model, contact_map, in_contact : false, first : true, timestep: 0, erosion_gain : 0.5 , erosion_padding : 100}
     }
 
     ///Set the erosion gain of the simulation

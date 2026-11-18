@@ -133,6 +133,10 @@ impl ContactMap{
         }else{
             self.trajectory = traj
         }
+
+        //Reset the trajectory index
+        self.pos_index = 0;
+
     }
 
     pub fn tool_bounding_box(&self) -> [[isize;2];2]{

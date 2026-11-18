@@ -66,7 +66,7 @@ impl TrajectoryOptimiser{
             
             //Modify the trajectory 
             //self.trajectory =;
-            self.soil_sim.contact_map.set_trajectory(self.trajectory.clone(), self.traj_interpolation);         
+            self.soil_sim.set_trajectory(self.trajectory.clone(), self.traj_interpolation);         
 
             //Set the map back to the intial map
             self.soil_sim.set_map(self.initial_map.clone());
@@ -94,11 +94,19 @@ impl TrajectoryOptimiser{
         //Compare the heightmaps 
         let diff_map = self.desired_map.clone() - out_map;
 
-        //Return the error
+        //Return the error - how do we want to calculate this? 
+        //Total error (including sign differences)
+        //Mean error
+        //L2 error
+        //Absolute error
+
+        let total_error : f32 = diff_map.get_flattened_cells().unwrap().into_iter().sum();
 
         todo!()
 
     }
+
+    //NOTE: Does the optimiser want to be a neural network? Does that even make sense? How would it be trained?
 
 
 }

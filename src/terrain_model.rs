@@ -133,11 +133,6 @@ impl ContactMap{
         }else{
             self.trajectory = traj
         }
-
-        
-
-
-
     }
 
     pub fn tool_bounding_box(&self) -> [[isize;2];2]{
@@ -261,7 +256,7 @@ pub struct TerrainSim{
     soil_model : TerrainModel,
 
     ///The contact map that indicates where the tool is and where the trajectory is
-    pub contact_map : ContactMap,
+    contact_map : ContactMap,
 
     ///Indicates if the tool is in contact with the soil
     in_contact : bool,
@@ -310,6 +305,11 @@ impl TerrainSim{
     ///Get the soil map
     pub fn get_map(&self) -> Heightmap{
         self.soil_map.clone()
+    }
+
+    //Contact map accessor
+    pub fn set_trajectory(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>){
+        self.contact_map.set_trajectory(trajectory, interpolation_steps);
     }
 
 

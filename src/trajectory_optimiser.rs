@@ -4,7 +4,7 @@ use std::ops::Sub;
 
 use rustgeomapping::data_types::heightmap::Heightmap;
 
-use crate::{terrain_model::{TerrainModel, TerrainSim, interpolate_traj}, tool::ToolShape};
+use crate::{terrain_model::{TerrainModel, TerrainSim}, tool::ToolShape};
 
 
 ///The trajectory optimiser
@@ -51,6 +51,7 @@ impl TrajectoryOptimiser{
     pub fn run(&mut self, min_err : f32, max_iterations : usize) -> Result<Vec<[f32;3]>, anyhow::Error>{
 
 
+
         //Do an initial simulation to check the error
         let mut curr_err = self.sim_error();
     
@@ -64,8 +65,8 @@ impl TrajectoryOptimiser{
             curr_err = self.sim_error();
             
             //Modify the trajectory 
-            self.trajectory =;
-            self.soil_sim.contact_map.set_trajectory(self.trajectory, self.traj_interpolation);         
+            //self.trajectory =;
+            self.soil_sim.contact_map.set_trajectory(self.trajectory.clone(), self.traj_interpolation);         
 
             //Set the map back to the intial map
             self.soil_sim.set_map(self.initial_map.clone());

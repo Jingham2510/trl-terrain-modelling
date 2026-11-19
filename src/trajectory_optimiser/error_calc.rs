@@ -37,7 +37,7 @@ pub fn l1_norm(error_map : Heightmap) -> f32{
 
 ///Calculates the maximum (l infinity) norm error
 pub fn linf_norm(error_map : Heightmap) -> f32{
-    
-    error_map.get_flattened_cells().unwrap().into_iter().max().expect("Failed to get max")
+
+    error_map.get_flattened_cells().unwrap().into_iter().reduce(f32::max).unwrap_or(0.0)
 
 }

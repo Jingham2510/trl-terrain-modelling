@@ -627,7 +627,6 @@ impl TerrainSim{
         let mut cell_height = vec![0.0_f32; len];
         let mut free_mask = vec![false; len];
         let tool_depth = self.contact_map.curr_depth();
-        let tool_depth = self.contact_map.curr_depth();
         for x in 0..map_width {
             for y in 0..map_height {
                 let v = self.soil_map.get_cell_height(x, y)?;
@@ -719,14 +718,6 @@ impl TerrainSim{
                 if row < row_min || row > row_max {return;}
                 for col in col_min..=col_max {h[col] += d[col]; }
             });
-            cell_height
-            .par_chunks_mut(stride)
-            .zip(delta.par_chunks(stride))
-            .enumerate()
-            .for_each(|(row, (h, d))| {
-                if row < row_min || row > row_max {return;}
-                for col in col_min..=col_max {h[col] += d[col]; }
-            });
         }
 
         // Write back once -- only need to write to cells that are around the tool that could potentially erode
@@ -734,7 +725,6 @@ impl TerrainSim{
                 for col in col_min..=col_max {
                     let i = row * stride + col;
                     if free_mask[i] {
-                        self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
                         self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
                     }
                 }

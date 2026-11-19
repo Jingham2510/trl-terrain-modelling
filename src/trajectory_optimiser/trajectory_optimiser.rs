@@ -7,6 +7,7 @@ use rustgeomapping::data_types::heightmap::Heightmap;
 use crate::{terrain_model::{TerrainModel, TerrainSim}, tool::ToolShape, trajectory_optimiser::error_calc};
 
 
+
 ///The trajectory optimiser
 pub struct TrajectoryOptimiser{
 
@@ -51,7 +52,6 @@ impl TrajectoryOptimiser{
     pub fn run(&mut self, min_err : f32, max_iterations : usize) -> Result<Vec<[f32;3]>, anyhow::Error>{
 
 
-
         //Do an initial simulation to check the error
         let mut curr_err = self.sim_error();
     
@@ -59,10 +59,7 @@ impl TrajectoryOptimiser{
         let mut iterations = 0;
 
         //Optimisation loop
-        while curr_err > min_err || iterations < max_iterations{
-
-            //Do a simulation step and get the error
-            curr_err = self.sim_error();
+        while curr_err > min_err && iterations < max_iterations{
             
             //Modify the trajectory 
             //self.trajectory =;
@@ -70,6 +67,10 @@ impl TrajectoryOptimiser{
 
             //Set the map back to the intial map
             self.soil_sim.set_map(self.initial_map.clone());
+
+
+            //Do a simulation step and get the error
+            curr_err = self.sim_error();
 
             //Update states and inform user  
             println!("Iteration: {} - Current error:{}", iterations, curr_err);
@@ -95,12 +96,17 @@ impl TrajectoryOptimiser{
         let diff_map = self.desired_map.clone() - out_map;
 
         //Return the error - how do we want to calculate this? 
-        error_calc::summed_error(diff_map)
+        error_calc::l2_norm(diff_map)
     }
 
     //NOTE: Does the optimiser want to be a neural network? Does that even make sense? How would it be trained?
     //Do we want to use a genetic algorithm? i.e. run 15 in parallel and take the best? 
     //Could you do a voronoi diagram and mutate the points that sit within a region of error?
+
+    //Strategy planning
+    //Each point keeps a total sum of the error of the cells which are closest to it
+    //If a point has low error - don't change it?
+    //If a point has high error - mutate it?
     
 }
 

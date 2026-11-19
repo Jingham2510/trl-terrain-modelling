@@ -778,8 +778,20 @@ impl TerrainSim{
     }
 
 
-   
+    ///Reset the simulation
+    pub fn reset(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>, soil_map : Heightmap){
 
+        self.contact_map.set_trajectory(trajectory, interpolation_steps);
+
+        self.soil_map = soil_map;
+
+        self.in_contact = false;
+
+        self.first = true;
+
+        self.timestep = 0;
+
+    }
 
 
 }

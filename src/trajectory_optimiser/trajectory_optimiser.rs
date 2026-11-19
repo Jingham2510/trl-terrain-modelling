@@ -60,14 +60,16 @@ impl TrajectoryOptimiser{
 
         //Optimisation loop
         while curr_err > min_err && iterations < max_iterations{
-            
+
+
+
             //Modify the trajectory 
             //self.trajectory =;
-            self.soil_sim.set_trajectory(self.trajectory.clone(), self.traj_interpolation);         
 
-            //Set the map back to the intial map
-            self.soil_sim.set_map(self.initial_map.clone());
+            //Reset the sim
+            self.soil_sim.reset(self.trajectory.clone(), self.traj_interpolation, self.initial_map.clone());
 
+            
 
             //Do a simulation step and get the error
             curr_err = self.sim_error();

@@ -1087,7 +1087,7 @@ checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 [[package]]
 name = "rustgeomapping"
 version = "0.2.33"
-source = "git+https://github.com/Jingham2510/rustgeomapping#aa80cf63e8d61bca5cdc03fa244ca3a6b87cdb0f"
+source = "git+https://github.com/Jingham2510/rustgeomapping#19bc8fde628751b1b76ec38f72ceaa719f67ecf5"
 dependencies = [
  "anyhow",
  "chrono",

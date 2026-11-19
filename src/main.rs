@@ -55,7 +55,7 @@ fn main() {
     println!("Simulation took {} seconds", (finish-start).as_secs());
     */
 
-    padding_test(0, 150);
+    padding_test(75, 100);
 
     
   

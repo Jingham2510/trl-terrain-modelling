@@ -584,7 +584,7 @@ impl TerrainSim{
         };
 
         //The number of iterations the erosion calc should do
-        let iterations = (dist_pushed.ceil() as usize * 10).clamp(10000,  100000);
+        let iterations = (dist_pushed.ceil() as usize * 10).clamp(1000,  10000);
 
         //Get the width and height of the soil map
         let (map_width, map_height) = (self.soil_map.width(), self.soil_map.height());

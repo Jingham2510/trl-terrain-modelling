@@ -1,6 +1,6 @@
 use std::ops::Sub;
 
-use nalgebra::{Dyn, VecStorage};
+use nalgebra::{DMatrix, DVector, Dyn, VecStorage};
 ///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
 
 use rustgeomapping::data_types::heightmap::Heightmap;
@@ -9,6 +9,9 @@ use crate::{terrain_model::{TerrainModel, TerrainSim}, tool::ToolShape, trajecto
 
 extern crate nalgebra as na;
 use na::{Vector, Matrix};
+
+use rand;
+use rand_distr::{Distribution, Normal};
 
 
 
@@ -126,7 +129,7 @@ impl TrajectoryOptimiser{
         //Optimisation constants
         const INIT_STEP_SIZE : f32 = 0.5;
         const TARG_ERR : f32 = 1e-9;
-        const MAX_ITER : f32 = 1e4;
+        const MAX_ITER : usize = 10000;
     
 
         //Numer of trajectory coordinates to optimise (3 points per trajectory point)
@@ -161,7 +164,7 @@ impl TrajectoryOptimiser{
         let mut eff_selection_size = weight_sum.powi(2) / (weights.map(|x|{x.powi(2)})).sum();
         
         
-        //Adaption paramater setting
+        //Adaption paramater setting---------------------------
 
         //Rank one decay rate
         let mut r1_decay_rate = (4.0 + eff_selection_size/N as f32)/(N as f32 + 4.0 + 2.0*eff_selection_size/N as f32);
@@ -178,7 +181,7 @@ impl TrajectoryOptimiser{
         //Step size damping
         let mut step_size_damping = 1.0 + 2.0*(0.0_f32).max(((eff_selection_size-1.0)/(N as f32 + 1.0)).sqrt() - 1.0) + step_size_decay_rate;
 
-        //Initialise internal strategy parameters and constants
+        //Initialise internal strategy parameters and constants-----------------------
         
         //Evolution paths for C and sigma
         let mut c_evolution_path = vec![0.0; N];
@@ -186,7 +189,101 @@ impl TrajectoryOptimiser{
         let mut step_size_evolution_path = vec![0.0; N];
 
         //Defines the coordinate system
-        let mut B  = Matrix::identity_generic(N.into(), N.into());
+        let mut B  = DMatrix::<f32>::identity(N, N);
+
+        //Defines the scaling
+        let mut D  = DMatrix::<f32>::identity(N, N);
+        
+        //The covariance matrix (the C in CMA-ES)
+        let mut C = &B*&D*((&B*&D).transpose());
+
+        //Initial eigen value as timestep 0 (due to identity initilisations)
+        let mut eigenval= 0;
+
+        //Expected value of ||N(0,I)|| = norm(randn(N,1))
+        let mut expectation = (N as f32).sqrt() * (1.0-(1.0/4.0*N as f32) + 1.0/((21.0*(N as f32).powi(2))));
+        
+
+        //-----------------optimisation loop-----------------------------
+        //TOOD: This can be optimised by reusing vectors instead of reallocation every loop
+        //TODO: Parallelising this shouldn't be too bad 
+        //In the offspring generation step - compute multiple sets at the same time (although this could overburden the cpu)
+        let mut iteration_count = 0;
+
+
+        //The randomly generated normallly distributed vector
+        let mut norm_dist_vector = DVector::<f32>::zeros(pop_size);
+        
+        //The vector that contains the mutated values
+        let mut mutation_vector = DVector::<f32>::zeros(pop_size);
+
+        //The fitness measurement
+        let mut fitnesses  = Vec::<f32>::with_capacity(N);
+
+        //Create the standard normal distribution
+        let normal_dist = Normal::new(0.0, 1.0).expect("Failed to create normal distribution");
+    
+
+        while iteration_count < MAX_ITER{
+
+            //Generate and evaluate offspring
+            for i in 0..pop_size{
+                //Regenerate the normal distribution vector
+                norm_dist_vector = norm_dist_vector.map(|_| {
+                    normal_dist.sample(&mut rand::rng())
+                    }
+                );
+
+                //Mutate the current trajectories
+                let temp : Vec<f32> = mutation_vector.iter().enumerate().map(|(j, _)|{
+                    xmean[j] + step_size *(&B[(j, j)] * &D[(j, j)] * norm_dist_vector[j])
+                }).collect();
+                mutation_vector = temp.into();
+
+
+                //Assess the mutated trajectories fitness (score) -- simulate the result
+
+
+            }
+
+            //Sort by fitness (score) 
+            
+
+
+            //Compute new weighted mean(s)
+
+
+            //Update the evolution path
+
+
+            //Adapt the covariance matrix
+
+
+            //Adapt the step size
+
+
+            //Update B and D from C
+
+
+            //If target is close enough (quit)
+
+            //Escpae flat fitness
+
+
+           
+            //Print the stats
+
+
+            iteration_count += 1;
+
+
+        }
+
+
+        //Print the stats
+
+        //Return the best generated trajectory
+
 
         todo!()
     }

@@ -1,10 +1,14 @@
 use std::ops::Sub;
 
+use nalgebra::{Dyn, VecStorage};
 ///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
 
 use rustgeomapping::data_types::heightmap::Heightmap;
 
 use crate::{terrain_model::{TerrainModel, TerrainSim}, tool::ToolShape, trajectory_optimiser::error_calc};
+
+extern crate nalgebra as na;
+use na::{Vector, Matrix};
 
 
 
@@ -110,6 +114,84 @@ impl TrajectoryOptimiser{
     //If a point has low error - don't change it?
     //If a point has high error - mutate it?
     
+
+
+    ///An implementation of pure CMA-ES
+    /// Apapted from the psuedocode and matlab code provided here
+    /// https://arxiv.org/pdf/1604.00772
+    /// Used for optimising trajectories
+    pub fn pure_cmaes(&mut self) -> Result<Vec<[f32;3]>, anyhow::Error>{
+
+
+        //Optimisation constants
+        const INIT_STEP_SIZE : f32 = 0.5;
+        const TARG_ERR : f32 = 1e-9;
+        const MAX_ITER : f32 = 1e4;
+    
+
+        //Numer of trajectory coordinates to optimise (3 points per trajectory point)
+        let N = self.trajectory.len() * 3;
+
+        //Initial objective trajectory - flatten into a 1d array
+        let mut xmean : Vec<f32> = self.trajectory.clone().into_iter().flatten().collect();
+        
+
+        //Selection parameter setting-------------------
+
+        //Initial step size
+        let mut step_size = INIT_STEP_SIZE;
+
+        //Set the population size
+        let pop_size = (4.0 + (3.0 * (N as f32).log(std::f32::consts::E)).floor()) as usize;
+
+        //Set the number of selected search points
+        let parent_size : usize = pop_size/2;
+
+        //Set the weights and collapse them into a column vector
+        let weights : Vec<f32> = vec![0.0; parent_size].into_iter().enumerate().map(|(i, _)|{
+                (parent_size as f32+ 0.5).log(std::f32::consts::E) - (i as f32 + 1.0).log(std::f32::consts::E)
+            }).collect(); 
+        let mut weights = Vector::from(weights);
+
+        //Normalise the weights
+        let weight_sum = weights.sum();
+        weights = weights / weight_sum;
+        
+        //Set the variance effective selection mass for the mean (weight sum squared / the weights squared then summed)
+        let mut eff_selection_size = weight_sum.powi(2) / (weights.map(|x|{x.powi(2)})).sum();
+        
+        
+        //Adaption paramater setting
+
+        //Rank one decay rate
+        let mut r1_decay_rate = (4.0 + eff_selection_size/N as f32)/(N as f32 + 4.0 + 2.0*eff_selection_size/N as f32);
+        
+        //Decay rate for the cumulation path for step-size control   
+        let mut step_size_decay_rate = (eff_selection_size + 2.0)/(N as f32 + eff_selection_size + 5.0);
+
+        //Learning rate for rank-one update
+        let mut r1_learning_rate = 2.0/((N as f32 + 1.3).powi(2) + eff_selection_size);
+
+        //Learning rate for rank-mu (parent) updates
+        let mut parent_learning_rate = (1.0-r1_learning_rate).min( (2.0*(eff_selection_size-2.0 + 1.0/eff_selection_size))/((N as f32 +2.0).powi(2) + 2.0*eff_selection_size/2.0));
+
+        //Step size damping
+        let mut step_size_damping = 1.0 + 2.0*(0.0_f32).max(((eff_selection_size-1.0)/(N as f32 + 1.0)).sqrt() - 1.0) + step_size_decay_rate;
+
+        //Initialise internal strategy parameters and constants
+        
+        //Evolution paths for C and sigma
+        let mut c_evolution_path = vec![0.0; N];
+
+        let mut step_size_evolution_path = vec![0.0; N];
+
+        //Defines the coordinate system
+        let mut B  = Matrix::identity_generic(N.into(), N.into());
+
+        todo!()
+    }
+
+
 }
 
 

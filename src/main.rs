@@ -27,7 +27,7 @@ mod trajectory_optimiser;
 
 fn main() {
 
-    /*
+ 
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -41,6 +41,8 @@ fn main() {
 
     let mut terrain_model = TerrainModel::create((30.0_f32).to_radians());
 
+
+    /*
     let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(1));
 
 
@@ -55,10 +57,14 @@ fn main() {
     println!("Simulation took {} seconds", (finish-start).as_secs());
     */
 
-    padding_test(75, 100);
-
+    
     
   
+    let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current, target, trajectory, None, terrain_model, tool).unwrap();
+
+    optimiser.pure_cmaes();
+
+
 }
 
 

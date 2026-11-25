@@ -55,58 +55,7 @@ impl TrajectoryOptimiser{
     }
 
 
-    ///Optimise the trajectory
-    pub fn run(&mut self, min_err : f32, max_iterations : usize) -> Result<Vec<[f32;3]>, anyhow::Error>{
 
-
-        //Do an initial simulation to check the error
-        let mut curr_err = self.sim_error();
-    
-
-        let mut iterations = 0;
-
-        //Optimisation loop
-        while curr_err > min_err && iterations < max_iterations{
-
-
-
-            //Modify the trajectory 
-            //self.trajectory =;
-
-            //Reset the sim
-            self.soil_sim.reset(self.trajectory.clone(), self.traj_interpolation, self.initial_map.clone());
-
-            
-
-            //Do a simulation step and get the error
-            curr_err = self.sim_error();
-
-            //Update states and inform user  
-            println!("Iteration: {} - Current error:{}", iterations, curr_err);
-
-            iterations += 1;
-        }
-    
-        Ok(self.trajectory.clone())
-
-    }
-
-
-    ///Do an optimisation step
-    pub fn sim_error(&mut self) -> f32{
-
-        //Run the simulator
-        self.soil_sim.simulate(None);
-
-        //Get the output heightmap
-        let out_map = self.soil_sim.get_map();
-
-        //Compare the heightmaps 
-        let diff_map = self.desired_map.clone() - out_map;
-
-        //Return the error - how do we want to calculate this? 
-        error_calc::l2_norm(diff_map)
-    }
 
     //NOTE: Does the optimiser want to be a neural network? Does that even make sense? How would it be trained?
     //Do we want to use a genetic algorithm? i.e. run 15 in parallel and take the best? 
@@ -117,6 +66,29 @@ impl TrajectoryOptimiser{
     //If a point has low error - don't change it?
     //If a point has high error - mutate it?
     
+
+
+    ///Runs a simulation of the given trajectory and return a fitness score
+    fn test_trajectory(&mut self, new_traj : Vec<[f32;3]>) -> f32{
+
+        
+        //Reset the simulation
+        self.soil_sim.reset(new_traj, self.traj_interpolation, self.initial_map.clone());
+
+        //Run the simulation
+        self.soil_sim.simulate(None);
+
+         //Get the output heightmap
+        let out_map = self.soil_sim.get_map();
+
+        //Compare the heightmaps 
+        let diff_map = self.desired_map.clone() - out_map;
+
+        //Return the error
+        error_calc::l2_norm(diff_map)
+
+
+    }
 
 
     ///An implementation of pure CMA-ES
@@ -226,6 +198,9 @@ impl TrajectoryOptimiser{
 
         while iteration_count < MAX_ITER{
 
+            //Empty the fitnesses
+            fitnesses.clear();
+
             //Generate and evaluate offspring
             for i in 0..pop_size{
                 //Regenerate the normal distribution vector
@@ -234,14 +209,21 @@ impl TrajectoryOptimiser{
                     }
                 );
 
-                //Mutate the current trajectories
+                //Mutate the current trajectory
                 let temp : Vec<f32> = mutation_vector.iter().enumerate().map(|(j, _)|{
                     xmean[j] + step_size *(&B[(j, j)] * &D[(j, j)] * norm_dist_vector[j])
                 }).collect();
                 mutation_vector = temp.into();
 
 
+                //Collate each trajectory into its 3D points
+                let mut mutated_traj : Vec<[&f32;3]> = vec![];
+                for i in (0..N).step_by(3){
+                    mutated_traj.push([&temp[0], &temp[1], &temp[2]]);
+                }
+
                 //Assess the mutated trajectories fitness (score) -- simulate the result
+                self.test_trajectory(mutated_traj.into());
 
 
             }

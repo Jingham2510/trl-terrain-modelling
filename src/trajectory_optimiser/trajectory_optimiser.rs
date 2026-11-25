@@ -108,7 +108,8 @@ impl TrajectoryOptimiser{
         let N = self.trajectory.len() * 3;
 
         //Initial objective trajectory - flatten into a 1d array
-        let mut xmean : Vec<f32> = self.trajectory.clone().into_iter().flatten().collect();
+        let flattened_trajectory : Vec<f32> = self.trajectory.clone().into_iter().flatten().collect();
+        let mut xmean =  DVector::from(flattened_trajectory);
         
 
         //Selection parameter setting-------------------
@@ -156,9 +157,9 @@ impl TrajectoryOptimiser{
         //Initialise internal strategy parameters and constants-----------------------
         
         //Evolution paths for C and sigma
-        let mut c_evolution_path = vec![0.0; N];
+        let mut c_evolution_path = DVector::<f32>::zeros(N);
 
-        let mut step_size_evolution_path = vec![0.0; N];
+        let mut step_size_evolution_path = DVector::<f32>::zeros(N);
 
         //Defines the coordinate system
         let mut B  = DMatrix::<f32>::identity(N, N);
@@ -184,10 +185,10 @@ impl TrajectoryOptimiser{
 
 
         //The randomly generated normallly distributed vector
-        let mut norm_dist_vector = DVector::<f32>::zeros(pop_size);
+        let mut norm_dist_matrix = DMatrix::<f32>::zeros(pop_size, N);
         
         //The vector that contains the mutated values
-        let mut mutation_vector = DVector::<f32>::zeros(pop_size);
+        let mut mutation_matrix = DMatrix::<f32>::zeros(pop_size, N);
 
         //The fitness measurement
         let mut fitnesses  = Vec::<f32>::with_capacity(N);
@@ -201,42 +202,73 @@ impl TrajectoryOptimiser{
             //Empty the fitnesses
             fitnesses.clear();
 
-            //Generate and evaluate offspring
-            for i in 0..pop_size{
-                //Regenerate the normal distribution vector
-                norm_dist_vector = norm_dist_vector.map(|_| {
-                    normal_dist.sample(&mut rand::rng())
-                    }
-                );
+            //Generate and evaluate offspring=======
 
-                //Mutate the current trajectory
-                let temp : Vec<f32> = mutation_vector.iter().enumerate().map(|(j, _)|{
-                    xmean[j] + step_size *(&B[(j, j)] * &D[(j, j)] * norm_dist_vector[j])
-                }).collect();
-                mutation_vector = temp.into();
-
-
-                //Collate each trajectory into its 3D points
-                let mut mutated_traj : Vec<[&f32;3]> = vec![];
-                for i in (0..N).step_by(3){
-                    mutated_traj.push([&temp[0], &temp[1], &temp[2]]);
-                }
-
-                //Assess the mutated trajectories fitness (score) -- simulate the result
-                self.test_trajectory(mutated_traj.into());
-
-
+            //Generate the normal distributions
+            for mut col in norm_dist_matrix.column_iter_mut(){
+                //Generate the distribution for this column
+                let genned : Vec<f32> = vec![0; pop_size].iter().map(|_|{
+                  normal_dist.sample(&mut rand::rng())
+                }).collect();                
+                col.copy_from_slice(&genned); 
             }
 
-            //Sort by fitness (score) 
-            
+            //Generate the mutations
+            for (i, mut col) in mutation_matrix.column_iter_mut().enumerate(){
+                //Generate the distribution for this column
+                let mutated  = &xmean + step_size *(&B*&D * norm_dist_matrix.row(i));            
+                col.copy_from(&mutated); 
+            }
 
+            for row in mutation_matrix.clone().row_iter(){
+
+                let mut temp : Vec<f32> = row.iter().copied().collect();
+
+                //Collate each trajectory into its 3D points
+                //Can cheat because we know that the arrays have the same alignment
+                let mutated_traj : Vec<[f32;3]> = unsafe{
+                    let (ptr, len, cap) = (temp.as_mut_ptr(), temp.len(), temp.capacity());
+                    Vec::from_raw_parts(ptr.cast(), len /3, cap/3)
+                };
+
+                //Assess the mutated trajectories fitness (score) -- simulate the result
+                fitnesses.push(self.test_trajectory(mutated_traj));
+            }
+
+            //Sort by fitness (score - lower fitness means less error)        
+            //Also sort the indexes - we can cheat this by storing the index of the fitness alongside the fitness
+
+            let mut zipped : Vec<(usize, f32)> = fitnesses.clone().into_iter().enumerate().map(|(i, fitness)| {
+                (i, fitness)
+            }).collect();
+
+            zipped.sort_unstable_by(|a, b|{
+                (a.1).total_cmp(&b.1)
+            });
+
+            //Destruct the indices and the fitnesses
+            let mut indexes = vec![];
+            fitnesses.clear();
+
+            for fitness in zipped{
+                indexes.push(fitness.0);
+                fitnesses.push(fitness.1);
+            }           
 
             //Compute new weighted mean(s)
+            xmean = mutation_matrix * &weights;
+            let zmean = norm_dist_matrix * &weights;
 
+            //Update the evolution paths
+            step_size_evolution_path = (1.0 - step_size_damping) * step_size_evolution_path + ((step_size_damping * (2.0-step_size_damping) * eff_selection_size).sqrt()) * (&B*&zmean);
+            
+            //Determine whether the rank one update decay is included
+            let hsig = step_size_evolution_path.norm()/ (1.0 - (1.0 - step_size_damping).powf(2.0*iteration_count as f32/pop_size as f32)).sqrt()/expectation < 1.4+ 2.0/(N as f32 + 1.0);
 
-            //Update the evolution path
-
+            c_evolution_path = (1.0-r1_decay_rate) * c_evolution_path;
+            if hsig{
+               c_evolution_path += (r1_decay_rate*(2.0-r1_decay_rate) * eff_selection_size).sqrt() * (&B*&D*&zmean);
+            }
 
             //Adapt the covariance matrix
 

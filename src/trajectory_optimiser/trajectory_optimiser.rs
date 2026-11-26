@@ -40,7 +40,11 @@ impl TrajectoryOptimiser{
     pub fn intialise(initial_map : Heightmap, desired_map : Heightmap, initial_trajectory : Vec<[f64;3]>, interpolation_steps : Option<isize>, model : TerrainModel, tool : ToolShape) -> Result<Self, anyhow::Error>{
 
         //Create the terrain simulator
-        let soil_sim = TerrainSim::initialise(initial_map.clone(), tool, model, initial_trajectory.clone(), interpolation_steps);
+        let mut soil_sim = TerrainSim::initialise(initial_map.clone(), tool, model, initial_trajectory.clone(), interpolation_steps);
+
+        //Set the padding value to be low to increase speed of runs?
+        soil_sim.set_erosion_padding(25);
+        //Set k value to be low to increase the speed of the runs?
 
 
         Ok(
@@ -71,18 +75,22 @@ impl TrajectoryOptimiser{
     ///Runs a simulation of the given trajectory and return a fitness score
     fn test_trajectory(&mut self, new_traj : Vec<[f64;3]>) -> f64{
 
-        
+
         //Reset the simulation
         self.soil_sim.reset(new_traj, self.traj_interpolation, self.initial_map.clone());
 
         //Run the simulation
         self.soil_sim.simulate(None);
 
+
          //Get the output heightmap
         let out_map = self.soil_sim.get_map();
 
         //Compare the heightmaps 
+
+
         let diff_map = self.desired_map.clone() - out_map;
+
 
         //Return the error
         error_calc::l2_norm(diff_map)
@@ -98,10 +106,12 @@ impl TrajectoryOptimiser{
     pub fn pure_cmaes(&mut self) -> Result<Vec<[f64;3]>, anyhow::Error>{
 
 
+
+
         //Optimisation constants
-        const INIT_STEP_SIZE : f64 = 0.5;
+        const INIT_STEP_SIZE : f64 = 10.0; //10mm steps 
         const TARG_ERR : f64 = 1e-7;
-        const MAX_EVALS : usize = 200000;
+        const MAX_EVALS : usize = 20000;
 
 
     
@@ -204,6 +214,9 @@ impl TrajectoryOptimiser{
 
         let mut best_fitness = f64::INFINITY;
         let mut best_x = xmean.clone();
+
+
+        println!("Optimisation starting....");
 
         while targ_eval < MAX_EVALS{
 

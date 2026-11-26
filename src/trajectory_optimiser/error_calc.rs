@@ -24,11 +24,18 @@ pub fn mean_error(error_map : Heightmap) -> f64{
 pub fn l2_norm(error_map : Heightmap) -> f64{
 
     //Square every single cell value
-    let squared_sum : f32 = error_map.get_flattened_cells().unwrap().into_iter().map(|x| x.powi(2)).sum();
+    let squared_map  = error_map.get_flattened_cells().unwrap().into_iter().map(|x| x.powi(2));
+
+    let mut squared_sum :f32 = 0.0;
+
+    for val in squared_map{
+        if !val.is_nan(){
+            squared_sum += val ;
+        }
+    }
 
     //Square root
     squared_sum.sqrt() as f64
-
 }
 
 ///Calculates the absolute (l1) norm error

@@ -16,11 +16,11 @@ use rayon::prelude::*;
 ///A simplified terrain model - for topdown cell based modelling we only need a repose angle to model the erosion
 pub struct TerrainModel{
     ///The angle of repose in radians (for less computation)
-    repose_angle : f32
+    repose_angle : f64
 }
 
 impl TerrainModel{
-    pub fn create(repose_angle : f32) -> Self{
+    pub fn create(repose_angle : f64) -> Self{
         
         Self{
             repose_angle
@@ -33,7 +33,7 @@ impl TerrainModel{
 #[derive(Clone, PartialEq)]
 enum ContactType{
     ///The height of the tool cell
-    Tool(f32),
+    Tool(f64),
     ///A nothing cell
     Empty
 }
@@ -69,7 +69,7 @@ struct ContactMap{
     map_height : isize,
 
     ///The tool trajectory
-    trajectory : Vec<(usize, usize, f32)>,
+    trajectory : Vec<(usize, usize, f64)>,
 
     tool_shape : ToolShape,
 
@@ -81,7 +81,7 @@ struct ContactMap{
 
 impl ContactMap{
 
-    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<[f32;3]>, inter_steps : Option<isize>) -> Self{
+    pub fn create(map_width : usize, map_height : usize, tool_shape: ToolShape, trajectory : Vec<[f64;3]>, inter_steps : Option<isize>) -> Self{
 
 
         //Create the occupancy grid
@@ -108,7 +108,7 @@ impl ContactMap{
             
 
         }else{
-            vec![(0_usize, 0_usize, 0.0_f32)]
+            vec![(0_usize, 0_usize, 0.0_f64)]
         };
 
 
@@ -122,7 +122,7 @@ impl ContactMap{
     }
 
     ///Set a new trajectory for the contact map
-    pub fn set_trajectory(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>){
+    pub fn set_trajectory(&mut self, trajectory : Vec<[f64;3]>, interpolation_steps : Option<isize>){
 
         //Convert the new trajectory to pixels
         let traj = traj_to_pixel(trajectory);
@@ -211,7 +211,7 @@ impl ContactMap{
 
     }
 
-    pub fn curr_depth(&self) -> f32{
+    pub fn curr_depth(&self) -> f64{
         self.trajectory[self.pos_index].2
     }
 
@@ -273,7 +273,7 @@ pub struct TerrainSim{
         
 
     ///Erosion gain
-    erosion_gain : f32,
+    erosion_gain : f64,
 
     ///Erosion padding 
     erosion_padding : isize
@@ -282,7 +282,7 @@ pub struct TerrainSim{
 
 impl TerrainSim{
     ///Initialises the simulator
-    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<[f32;3]>, inter_steps : Option<isize>) -> Self{
+    pub fn initialise(soil_map : Heightmap, current_tool : ToolShape, soil_model : TerrainModel, trajectory : Vec<[f64;3]>, inter_steps : Option<isize>) -> Self{
 
         //Create the contact map
         let contact_map = ContactMap::create(soil_map.width(), soil_map.height(), current_tool, trajectory, inter_steps);
@@ -292,7 +292,7 @@ impl TerrainSim{
     }
 
     ///Set the erosion gain of the simulation
-    pub fn set_erosion_gain(&mut self, new_gain :f32){
+    pub fn set_erosion_gain(&mut self, new_gain :f64){
         self.erosion_gain = new_gain
     }
 
@@ -312,7 +312,7 @@ impl TerrainSim{
     }
 
     //Contact map accessor
-    pub fn set_trajectory(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>){
+    pub fn set_trajectory(&mut self, trajectory : Vec<[f64;3]>, interpolation_steps : Option<isize>){
         self.contact_map.set_trajectory(trajectory, interpolation_steps);
     }
 
@@ -383,7 +383,7 @@ impl TerrainSim{
 
     
     ///Resolve the collision between the tool position and the soil
-    fn resolve_collision(&mut self) -> Result<Vec<Vec<f32>>, anyhow::Error>{
+    fn resolve_collision(&mut self) -> Result<Vec<Vec<f64>>, anyhow::Error>{
 
         //Get the corners of the bounding box of the tool
         let tool_bbox = self.contact_map.tool_bounding_box();
@@ -391,7 +391,7 @@ impl TerrainSim{
         //Get the depth of the tool
         let tool_depth = self.contact_map.curr_depth();
         
-        let mut collision_map : Vec<Vec<f32>> = vec![vec![0.0; self.soil_map.height()]; self.soil_map.width()];
+        let mut collision_map : Vec<Vec<f64>> = vec![vec![0.0; self.soil_map.height()]; self.soil_map.width()];
 
         let mut in_contact = false;
 
@@ -415,7 +415,7 @@ impl TerrainSim{
                 
                 let tool_cell_depth = tool_depth - self.contact_map.tool_shape.geometery()[i][j];
 
-                let map_cell_depth = self.soil_map.get_cell_height(x , y)?;
+                let map_cell_depth = self.soil_map.get_cell_height(x , y)? as f64;
 
                 if map_cell_depth >= tool_cell_depth - 1e-6 {
                     in_contact = true;
@@ -428,7 +428,7 @@ impl TerrainSim{
                 //If the map is higher than the tool
                 if map_cell_depth > tool_cell_depth{
                     //Lower it to the depth of the tool
-                    self.soil_map.set_cell_height(x, y, tool_cell_depth)?;                    
+                    self.soil_map.set_cell_height(x, y, tool_cell_depth as f32)?;                    
 
                     //Compute how much soil is collided with
                     collision_map[x][y] = map_cell_depth - tool_cell_depth
@@ -449,7 +449,7 @@ impl TerrainSim{
     
 
     ///Compute the deformation caused by the collision
-    fn compute_deformation(&mut self, collision_map : &Vec<Vec<f32>>) -> Result<(), anyhow::Error>{
+    fn compute_deformation(&mut self, collision_map : &Vec<Vec<f64>>) -> Result<(), anyhow::Error>{
 
 
         //Calculate the tool 2D direction (if required)
@@ -460,7 +460,7 @@ impl TerrainSim{
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index - 1];
 
 
-            ((curr_pos.1 - prev_pos.1) as f32).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f32)
+            ((curr_pos.1 - prev_pos.1) as f64).atan2((curr_pos.0 as isize - prev_pos.0 as isize) as f64)
 
 
         }else{
@@ -495,7 +495,7 @@ impl TerrainSim{
                 let direction = if self.first{   //Move radially outward if the first of a collision (i.e. insertion)              
 
                     //Calculate the angle from the centre cell
-                    let direction = (( y as isize - centre_cell[1] as isize) as f32).atan2((x as isize - centre_cell[0] as isize) as f32);
+                    let direction = (( y as isize - centre_cell[1] as isize) as f64).atan2((x as isize - centre_cell[0] as isize) as f64);
                 
                     direction
 
@@ -518,7 +518,7 @@ impl TerrainSim{
                     magnitude += 1;
 
                     //Get the relative cell position
-                    let [x, y] = [x as isize + (magnitude as f32 * direction.cos()) as isize,y as isize + (magnitude as f32 * direction.sin()) as isize ];
+                    let [x, y] = [x as isize + (magnitude as f64 * direction.cos()) as isize,y as isize + (magnitude as f64 * direction.sin()) as isize ];
 
                     //Check to see if it is outof bounds of the map (so we don't care)
                     if x < 0 || x > self.soil_map.width() as isize - 1{
@@ -536,7 +536,7 @@ impl TerrainSim{
                     //If there is no collision in the cell
                     if collision_map[x][y] == 0.0{
                         //Displace the sand to it
-                        self.soil_map.set_cell_height(x , y, self.soil_map.get_cell_height(x, y)? + *cell)?;
+                        self.soil_map.set_cell_height(x , y, self.soil_map.get_cell_height(x, y)? + *cell as f32)?;
 
                         break
 
@@ -557,19 +557,19 @@ impl TerrainSim{
     fn compute_erosion(&mut self) -> Result<(), anyhow::Error> {
        
         //Each cell is 1mm
-        const CELL: f32 = 0.001;
+        const CELL: f64 = 0.001;
         
         //Minimum change required to indicate another iteration required
-        const EPS: f32 = 1e-7;                       
+        const EPS: f64 = 1e-7;                       
 
         //Maximum slope 
-        let max_slope: f32 = self.soil_model.repose_angle.tan();
+        let max_slope: f64 = self.soil_model.repose_angle.tan();
         //Twiddle number from the paper (it's a gain)
         let k = self.erosion_gain;
 
         //Maximum slopes for orthogonal cells and diagonal cells
         let max_slope_orth = max_slope * CELL;
-        let max_slope_diag = max_slope * CELL * std::f32::consts::SQRT_2;
+        let max_slope_diag = max_slope * CELL * std::f64::consts::SQRT_2;
 
          //Get the number of cells moved
         let dist_pushed = if self.first{
@@ -579,7 +579,7 @@ impl TerrainSim{
             let curr_pos = self.contact_map.trajectory[self.contact_map.pos_index];
             let prev_pos = self.contact_map.trajectory[self.contact_map.pos_index  - 1];
 
-            (((curr_pos.1 - prev_pos.1).pow(2) + (curr_pos.0 - prev_pos.0).pow(2)) as f32).sqrt()
+            (((curr_pos.1 - prev_pos.1).pow(2) + (curr_pos.0 - prev_pos.0).pow(2)) as f64).sqrt()
 
         };
 
@@ -624,7 +624,7 @@ impl TerrainSim{
         let len = (map_width + 2) * stride;
 
         // One-off copy into flat padded buffers to reduce soil map accesses
-        let mut cell_height = vec![0.0_f32; len];
+        let mut cell_height = vec![0.0_f64; len];
         let mut free_mask = vec![false; len];
         let tool_depth = self.contact_map.curr_depth();
         for x in 0..map_width {
@@ -632,13 +632,13 @@ impl TerrainSim{
                 let v = self.soil_map.get_cell_height(x, y)?;
                 let i = (x + 1) * stride + (y + 1);
                 if !v.is_nan() {
-                    cell_height[i] = v;
+                    cell_height[i] = v as f64;
                     free_mask[i] = match self.contact_map.map[x][y] {
                             ContactType::Empty => true,
                             ContactType::Tool(h) => {
                                 // Tool underside at this cell; free if soil is clearly below it
                                 let tool_cell_depth = tool_depth - h;
-                                v < tool_cell_depth - 1e-6
+                                v < tool_cell_depth as f32 - 1e-6
                             }
                         };
                     free_mask[i] = match self.contact_map.map[x][y] {
@@ -646,7 +646,7 @@ impl TerrainSim{
                             ContactType::Tool(h) => {
                                 // Tool underside at this cell; free if soil is clearly below it
                                 let tool_cell_depth = tool_depth - h;
-                                v < tool_cell_depth - 1e-6
+                                v < tool_cell_depth as f32 - 1e-6
                             }
                         };
                 }
@@ -655,14 +655,14 @@ impl TerrainSim{
 
         let s = stride as isize;
         // (offset, threshold) - slope mask
-        let slope_mask: [(isize, f32); 8] = [
+        let slope_mask: [(isize, f64); 8] = [
             (-s - 1, max_slope_diag), (-s, max_slope_orth), (-s + 1, max_slope_diag),
             (-1, max_slope_orth),                     (1, max_slope_orth),
             (s - 1, max_slope_diag),  (s, max_slope_orth),  (s + 1, max_slope_diag),
         ];
 
         //Total change
-        let mut delta = vec![0.0_f32; len];
+        let mut delta = vec![0.0_f64; len];
 
         //Erosion iteration
         for _ in 0..iterations {
@@ -673,7 +673,7 @@ impl TerrainSim{
                                 .enumerate()
                                 .map(|(r, out)| {
                     let row = r + row_min;
-                    let mut local_max = 0.0_f32;
+                    let mut local_max = 0.0_f64;
                   
                     for col in col_min..=col_max {
                         //Get the position in the flat buffer
@@ -685,7 +685,7 @@ impl TerrainSim{
                         //Current height
                         let curr_height = cell_height[i];
 
-                        let mut sum = 0.0_f32;
+                        let mut sum = 0.0_f64;
                         
                         
                         for &(offset, threshold) in &slope_mask {
@@ -705,7 +705,7 @@ impl TerrainSim{
                     }
                     local_max
                 })
-                .reduce(|| 0.0, f32::max);
+                .reduce(|| 0.0, f64::max);
 
             //Settled
             if max_delta < EPS { break; }
@@ -725,7 +725,7 @@ impl TerrainSim{
                 for col in col_min..=col_max {
                     let i = row * stride + col;
                     if free_mask[i] {
-                        self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i])?;
+                        self.soil_map.set_cell_height(row - 1, col - 1, cell_height[i] as f32)?;
                     }
                 }
             }
@@ -759,7 +759,7 @@ impl TerrainSim{
                     ContactType::Tool(height) => {
 
                         //'move' the tool to the height
-                        hmap_copy.set_cell_height(x, y, tool_depth - *height);
+                        hmap_copy.set_cell_height(x, y, (tool_depth - *height) as f32);
                     }
 
                     //Otherwise do nothing
@@ -779,7 +779,7 @@ impl TerrainSim{
 
 
     ///Reset the simulation
-    pub fn reset(&mut self, trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>, soil_map : Heightmap){
+    pub fn reset(&mut self, trajectory : Vec<[f64;3]>, interpolation_steps : Option<isize>, soil_map : Heightmap){
 
         self.contact_map.set_trajectory(trajectory, interpolation_steps);
 
@@ -798,7 +798,7 @@ impl TerrainSim{
 
 
  ///Convert a world-space trajectory into a pixel trajectory
-fn traj_to_pixel(traj : Vec<[f32;3]>) -> Vec<(usize, usize, f32)>{
+fn traj_to_pixel(traj : Vec<[f64;3]>) -> Vec<(usize, usize, f64)>{
 
     //The transformation is based on the constants used in the heightmap generator
     const X_BASE : usize = 50;
@@ -807,7 +807,7 @@ fn traj_to_pixel(traj : Vec<[f32;3]>) -> Vec<(usize, usize, f32)>{
     //Sandbed offset 
 
 
-    let pixel_vec : Vec<(usize, usize, f32)> = traj.iter().filter_map(|[x, y, z]| {
+    let pixel_vec : Vec<(usize, usize, f64)> = traj.iter().filter_map(|[x, y, z]| {
 
        
     
@@ -830,7 +830,7 @@ fn traj_to_pixel(traj : Vec<[f32;3]>) -> Vec<(usize, usize, f32)>{
 
 
 ///Interpolate between trajectory points to add some more continuity to the simulation
-fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> Vec<(usize, usize, f32)>{
+fn interpolate_traj(traj : Vec<(usize, usize, f64)>, steps_between : isize) -> Vec<(usize, usize, f64)>{
 
 
     //Strategy 
@@ -842,7 +842,7 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
     let last = traj.last().unwrap();
 
 
-    let mut interpolated_traj : Vec<(usize, usize, f32)> = vec![];
+    let mut interpolated_traj : Vec<(usize, usize, f64)> = vec![];
 
 
     //For every position in the trajectory
@@ -865,13 +865,13 @@ fn interpolate_traj(traj : Vec<(usize, usize, f32)>, steps_between : isize) -> V
 
         let x_step = x_dist/(steps_between + 1);
         let y_step = y_dist/(steps_between + 1);
-        let z_step = z_dist/(steps_between as f32 + 1.0);
+        let z_step = z_dist/(steps_between as f64 + 1.0);
 
         for j in 0..=steps_between{
 
             let new_x = curr_pos.0  as isize + x_step*j;
             let new_y = curr_pos.1 as isize + y_step*j;
-            let new_z = curr_pos.2 + z_step * j as f32;
+            let new_z = curr_pos.2 + z_step * j as f64;
 
             interpolated_traj.push((new_x as usize, new_y as usize, new_z))
         }

@@ -1,6 +1,6 @@
 use std::ops::Sub;
 
-use nalgebra::{DMatrix, DVector, Dyn, VecStorage};
+use nalgebra::{DMatrix, DVector, Dyn, SymmetricEigen, VecStorage, iter};
 ///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
 
 use rustgeomapping::data_types::heightmap::Heightmap;
@@ -24,7 +24,7 @@ pub struct TrajectoryOptimiser{
     desired_map : Heightmap,
 
     ///The current trajectory
-    trajectory : Vec<[f32;3]>,
+    trajectory : Vec<[f64;3]>,
 
     ///The current number of interpolation steps
     traj_interpolation : Option<isize>,
@@ -37,7 +37,7 @@ pub struct TrajectoryOptimiser{
 impl TrajectoryOptimiser{
 
     ///Create an instance of the optimiser
-    pub fn intialise(initial_map : Heightmap, desired_map : Heightmap, initial_trajectory : Vec<[f32;3]>, interpolation_steps : Option<isize>, model : TerrainModel, tool : ToolShape) -> Result<Self, anyhow::Error>{
+    pub fn intialise(initial_map : Heightmap, desired_map : Heightmap, initial_trajectory : Vec<[f64;3]>, interpolation_steps : Option<isize>, model : TerrainModel, tool : ToolShape) -> Result<Self, anyhow::Error>{
 
         //Create the terrain simulator
         let soil_sim = TerrainSim::initialise(initial_map.clone(), tool, model, initial_trajectory.clone(), interpolation_steps);
@@ -69,7 +69,7 @@ impl TrajectoryOptimiser{
 
 
     ///Runs a simulation of the given trajectory and return a fitness score
-    fn test_trajectory(&mut self, new_traj : Vec<[f32;3]>) -> f32{
+    fn test_trajectory(&mut self, new_traj : Vec<[f64;3]>) -> f64{
 
         
         //Reset the simulation
@@ -95,20 +95,22 @@ impl TrajectoryOptimiser{
     /// Apapted from the psuedocode and matlab code provided here
     /// https://arxiv.org/pdf/1604.00772
     /// Used for optimising trajectories
-    pub fn pure_cmaes(&mut self) -> Result<Vec<[f32;3]>, anyhow::Error>{
+    pub fn pure_cmaes(&mut self) -> Result<Vec<[f64;3]>, anyhow::Error>{
 
 
         //Optimisation constants
-        const INIT_STEP_SIZE : f32 = 0.5;
-        const TARG_ERR : f32 = 1e-9;
-        const MAX_ITER : usize = 10000;
+        const INIT_STEP_SIZE : f64 = 0.5;
+        const TARG_ERR : f64 = 1e-7;
+        const MAX_EVALS : usize = 200000;
+
+
     
 
         //Numer of trajectory coordinates to optimise (3 points per trajectory point)
         let N = self.trajectory.len() * 3;
 
         //Initial objective trajectory - flatten into a 1d array
-        let flattened_trajectory : Vec<f32> = self.trajectory.clone().into_iter().flatten().collect();
+        let flattened_trajectory : Vec<f64> = self.trajectory.clone().into_iter().flatten().collect();
         let mut xmean =  DVector::from(flattened_trajectory);
         
 
@@ -118,54 +120,54 @@ impl TrajectoryOptimiser{
         let mut step_size = INIT_STEP_SIZE;
 
         //Set the population size
-        let pop_size = (4.0 + (3.0 * (N as f32).log(std::f32::consts::E)).floor()) as usize;
+        let pop_size = (4.0 + (3.0 * (N as f64).ln()).floor()) as usize;
 
         //Set the number of selected search points
         let parent_size : usize = pop_size/2;
 
         //Set the weights and collapse them into a column vector
-        let weights : Vec<f32> = vec![0.0; parent_size].into_iter().enumerate().map(|(i, _)|{
-                (parent_size as f32+ 0.5).log(std::f32::consts::E) - (i as f32 + 1.0).log(std::f32::consts::E)
+        let weights : Vec<f64> = vec![0.0; parent_size].into_iter().enumerate().map(|(i, _)|{
+                (parent_size as f64+ 0.5).ln() - (i as f64 + 1.0).ln()
             }).collect(); 
-        let mut weights = Vector::from(weights);
+        let mut weights = DVector::from(weights);
 
         //Normalise the weights
         let weight_sum = weights.sum();
         weights = weights / weight_sum;
         
         //Set the variance effective selection mass for the mean (weight sum squared / the weights squared then summed)
-        let mut eff_selection_size = weight_sum.powi(2) / (weights.map(|x|{x.powi(2)})).sum();
+        let eff_selection_size = 1.0 / (weights.map(|x|{x.powi(2)})).sum();
         
         
         //Adaption paramater setting---------------------------
 
         //Rank one decay rate
-        let mut r1_decay_rate = (4.0 + eff_selection_size/N as f32)/(N as f32 + 4.0 + 2.0*eff_selection_size/N as f32);
+        let r1_decay_rate = (4.0 + eff_selection_size/N as f64)/(N as f64 + 4.0 + 2.0*eff_selection_size/N as f64);
         
         //Decay rate for the cumulation path for step-size control   
-        let mut step_size_decay_rate = (eff_selection_size + 2.0)/(N as f32 + eff_selection_size + 5.0);
+        let step_size_decay_rate = (eff_selection_size + 2.0)/(N as f64 + eff_selection_size + 5.0);
 
         //Learning rate for rank-one update
-        let mut r1_learning_rate = 2.0/((N as f32 + 1.3).powi(2) + eff_selection_size);
+        let r1_learning_rate = 2.0/((N as f64 + 1.3).powi(2) + eff_selection_size);
 
         //Learning rate for rank-mu (parent) updates
-        let mut parent_learning_rate = (1.0-r1_learning_rate).min( (2.0*(eff_selection_size-2.0 + 1.0/eff_selection_size))/((N as f32 +2.0).powi(2) + 2.0*eff_selection_size/2.0));
+        let parent_learning_rate = (1.0-r1_learning_rate).min( (2.0*(eff_selection_size-2.0 + 1.0/eff_selection_size))/((N as f64 +2.0).powi(2) + eff_selection_size));
 
         //Step size damping
-        let mut step_size_damping = 1.0 + 2.0*(0.0_f32).max(((eff_selection_size-1.0)/(N as f32 + 1.0)).sqrt() - 1.0) + step_size_decay_rate;
+        let step_size_damping = 1.0 + 2.0*(0.0_f64).max(((eff_selection_size-1.0)/(N as f64 + 1.0)).sqrt() - 1.0) + step_size_decay_rate;
 
         //Initialise internal strategy parameters and constants-----------------------
         
         //Evolution paths for C and sigma
-        let mut c_evolution_path = DVector::<f32>::zeros(N);
+        let mut c_evolution_path = DVector::<f64>::zeros(N);
 
-        let mut step_size_evolution_path = DVector::<f32>::zeros(N);
+        let mut step_size_evolution_path = DVector::<f64>::zeros(N);
 
         //Defines the coordinate system
-        let mut B  = DMatrix::<f32>::identity(N, N);
+        let mut B  = DMatrix::<f64>::identity(N, N);
 
         //Defines the scaling
-        let mut D  = DMatrix::<f32>::identity(N, N);
+        let mut D  = DMatrix::<f64>::identity(N, N);
         
         //The covariance matrix (the C in CMA-ES)
         let mut C = &B*&D*((&B*&D).transpose());
@@ -174,62 +176,64 @@ impl TrajectoryOptimiser{
         let mut eigenval= 0;
 
         //Expected value of ||N(0,I)|| = norm(randn(N,1))
-        let mut expectation = (N as f32).sqrt() * (1.0-(1.0/4.0*N as f32) + 1.0/((21.0*(N as f32).powi(2))));
+        let expectation = (N as f64).sqrt() * (1.0-1.0/(4.0*N as f64) + 1.0/((21.0*(N as f64).powi(2))));
         
 
         //-----------------optimisation loop-----------------------------
-        //TOOD: This can be optimised by reusing vectors instead of reallocation every loop
-        //TODO: Parallelising this shouldn't be too bad 
         //In the offspring generation step - compute multiple sets at the same time (although this could overburden the cpu)
-        let mut iteration_count = 0;
+        let mut targ_eval = 0;
 
 
         //The randomly generated normallly distributed vector
-        let mut norm_dist_matrix = DMatrix::<f32>::zeros(pop_size, N);
+        let mut norm_dist_matrix = DMatrix::<f64>::zeros(N, pop_size);
         
         //The vector that contains the mutated values
-        let mut mutation_matrix = DMatrix::<f32>::zeros(pop_size, N);
+        let mut mutation_matrix = DMatrix::<f64>::zeros(N, pop_size);
 
         //The fitness measurement
-        let mut fitnesses  = Vec::<f32>::with_capacity(N);
+        let mut fitnesses  = Vec::<f64>::with_capacity(pop_size);
 
         //Create the standard normal distribution
         let normal_dist = Normal::new(0.0, 1.0).expect("Failed to create normal distribution");
     
 
-        while iteration_count < MAX_ITER{
+        //Create the rng
+        let mut rng =  rand::rng();
+
+
+
+        let mut best_fitness = f64::INFINITY;
+        let mut best_x = xmean.clone();
+
+        while targ_eval < MAX_EVALS{
+
 
             //Empty the fitnesses
             fitnesses.clear();
 
+            //Pre-calc BD
+            let BD = &B * &D;
+
             //Generate and evaluate offspring=======
 
             //Generate the normal distributions
-            for mut col in norm_dist_matrix.column_iter_mut(){
-                //Generate the distribution for this column
-                let genned : Vec<f32> = vec![0; pop_size].iter().map(|_|{
-                  normal_dist.sample(&mut rand::rng())
-                }).collect();                
-                col.copy_from_slice(&genned); 
+            for z in norm_dist_matrix.iter_mut(){
+                *z = normal_dist.sample(&mut rng);
             }
+            
 
             //Generate the mutations
             for (i, mut col) in mutation_matrix.column_iter_mut().enumerate(){
-                //Generate the distribution for this column
-                let mutated  = &xmean + step_size *(&B*&D * norm_dist_matrix.row(i));            
-                col.copy_from(&mutated); 
+                //Generate the distribution for this column 
+                col.copy_from(&(&xmean + step_size *(&BD * norm_dist_matrix.column(i)))); 
             }
 
-            for row in mutation_matrix.clone().row_iter(){
+            for col in mutation_matrix.column_iter(){
 
-                let mut temp : Vec<f32> = row.iter().copied().collect();
+                let mut flat : Vec<f64> = col.iter().copied().collect();
 
                 //Collate each trajectory into its 3D points
-                //Can cheat because we know that the arrays have the same alignment
-                let mutated_traj : Vec<[f32;3]> = unsafe{
-                    let (ptr, len, cap) = (temp.as_mut_ptr(), temp.len(), temp.capacity());
-                    Vec::from_raw_parts(ptr.cast(), len /3, cap/3)
-                };
+                let mutated_traj : Vec<[f64;3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
 
                 //Assess the mutated trajectories fitness (score) -- simulate the result
                 fitnesses.push(self.test_trajectory(mutated_traj));
@@ -238,7 +242,7 @@ impl TrajectoryOptimiser{
             //Sort by fitness (score - lower fitness means less error)        
             //Also sort the indexes - we can cheat this by storing the index of the fitness alongside the fitness
 
-            let mut zipped : Vec<(usize, f32)> = fitnesses.clone().into_iter().enumerate().map(|(i, fitness)| {
+            let mut zipped : Vec<(usize, f64)> = fitnesses.clone().into_iter().enumerate().map(|(i, fitness)| {
                 (i, fitness)
             }).collect();
 
@@ -253,53 +257,100 @@ impl TrajectoryOptimiser{
             for fitness in zipped{
                 indexes.push(fitness.0);
                 fitnesses.push(fitness.1);
+                targ_eval += 1;
             }           
 
-            //Compute new weighted mean(s)
-            xmean = mutation_matrix * &weights;
-            let zmean = norm_dist_matrix * &weights;
-
-            //Update the evolution paths
-            step_size_evolution_path = (1.0 - step_size_damping) * step_size_evolution_path + ((step_size_damping * (2.0-step_size_damping) * eff_selection_size).sqrt()) * (&B*&zmean);
-            
-            //Determine whether the rank one update decay is included
-            let hsig = step_size_evolution_path.norm()/ (1.0 - (1.0 - step_size_damping).powf(2.0*iteration_count as f32/pop_size as f32)).sqrt()/expectation < 1.4+ 2.0/(N as f32 + 1.0);
-
-            c_evolution_path = (1.0-r1_decay_rate) * c_evolution_path;
-            if hsig{
-               c_evolution_path += (r1_decay_rate*(2.0-r1_decay_rate) * eff_selection_size).sqrt() * (&B*&D*&zmean);
+            if fitnesses[0] < best_fitness{
+                best_fitness = fitnesses[0];
+                best_x = mutation_matrix.column(indexes[0]).into_owned()
             }
 
+            //Best parent z vectors in order
+            let mut selected_z = DMatrix::<f64>::zeros(N, parent_size);
+            let mut selected_steps = DMatrix::<f64>::zeros(N, parent_size);
+
+            for (j, &i) in indexes[..parent_size].iter().enumerate() {
+                selected_z.set_column(j, &norm_dist_matrix.column(i));
+                selected_steps.set_column(j, &(&BD * norm_dist_matrix.column(i)));
+            }
+
+            //Compute new weighted mean(s)
+            let zmean = &selected_z * &weights;
+            xmean = &xmean + step_size *(&BD * &zmean);
+
+            //Update the evolution paths
+            step_size_evolution_path = (1.0 - step_size_decay_rate) * &step_size_evolution_path + ((step_size_decay_rate * (2.0-step_size_decay_rate) * eff_selection_size).sqrt()) * (&B*&zmean);
+            
+            //Determine whether the rank one update decay is included
+            let hsig = step_size_evolution_path.norm()/ (1.0 - (1.0 - step_size_decay_rate).powf(2.0*targ_eval as f64/pop_size as f64)).sqrt()/expectation < 1.4+ 2.0/(N as f64 + 1.0);
+
+            let hsig = if hsig{
+                1.0
+            }else{0.0};
+
+            c_evolution_path = (1.0-r1_decay_rate) * &c_evolution_path + hsig * (r1_decay_rate*(2.0-r1_decay_rate) * eff_selection_size).sqrt() * (&B*&D*&zmean);
+          
+
             //Adapt the covariance matrix
-
-
+            C = (1.0 - r1_learning_rate - parent_learning_rate) * &C
+                + r1_learning_rate
+                    * (&c_evolution_path * c_evolution_path.transpose()
+                        + (1.0 - hsig) * r1_decay_rate * (2.0 - r1_decay_rate) * &C)
+                + parent_learning_rate
+                    * &selected_steps
+                    * DMatrix::from_diagonal(&weights)
+                    * selected_steps.transpose();
+                
             //Adapt the step size
+            step_size *= ((step_size_decay_rate/step_size_damping) * (step_size_evolution_path.norm()/-expectation - 1.0)).exp();
 
 
             //Update B and D from C
+            if targ_eval as f64 - eigenval as f64 > (pop_size as f64)/(r1_learning_rate + parent_learning_rate)/N as f64/10.0{
+                eigenval = targ_eval;
+                
+                //Enforce symmetry
+                let C = &C + C.transpose() * 0.5;
 
+                //Eigen decomposition to calculate B and D
+                let eig = SymmetricEigen::new(C.clone());
+                B = eig.eigenvectors;
+
+                //Eigen values clapmed so no NANs appear
+                D = DMatrix::from_diagonal(&eig.eigenvalues.map(|x| x.max(1e-20).sqrt()));
+
+            }
 
             //If target is close enough (quit)
+            if fitnesses[0] < TARG_ERR{
+                break;
+            }
 
-            //Escpae flat fitness
+            //Escape flat fitness
+            if fitnesses[0] == fitnesses[(0.7*pop_size as f64).ceil() as usize - 1]{
+                //Increase the step size
+                step_size = step_size * (0.2 + step_size_decay_rate/step_size_damping).exp();
+                println!("Warning: flat fitness");
+            }
 
 
-           
             //Print the stats
-
-
-            iteration_count += 1;
-
-
+            println!("Evaluation: {} - score: {}", targ_eval, fitnesses[0]);
         }
 
 
         //Print the stats
+        println!("BEST: Evaluation: {} - score: {}", targ_eval, best_fitness);
+        
+
+        //Extract the best trajectory
+        //Reconstruct the vector
+        let flat : Vec<f64>= best_x.iter().copied().collect();
+        let best_traj : Vec<[f64;3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+
 
         //Return the best generated trajectory
-
-
-        todo!()
+        Ok(best_traj)
     }
 
 

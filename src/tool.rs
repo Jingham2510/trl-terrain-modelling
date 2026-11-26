@@ -17,7 +17,7 @@ use std::io::{BufRead, BufReader};
 pub struct ToolShape{
 
     ///The cells representing the geometery of the tool
-    geometery : Vec<Vec<f32>>,
+    geometery : Vec<Vec<f64>>,
 
     ///Tool bounding box width
     bbox_width : usize,
@@ -43,7 +43,7 @@ impl ToolShape{
         //Go through each line and load the file as a matrix
         let line_reader = BufReader::new(tool_file);
 
-        let mut geometery : Vec<Vec<f32>> = vec![];
+        let mut geometery : Vec<Vec<f64>> = vec![];
         let mut bbox_height: usize = 0;
         let mut bbox_width: usize = 0;
         let mut width_set = false;
@@ -51,7 +51,7 @@ impl ToolShape{
          //Go through each cell and update the
         for line in line_reader.lines() {
             //Create the empty row
-            let mut row: Vec<f32> = vec![];
+            let mut row: Vec<f64> = vec![];
 
             //Split via comma then iterate
             for token in line?.split(",") {
@@ -61,11 +61,11 @@ impl ToolShape{
                     }
 
                     if token == "X"{
-                        row.push(f32::NAN);
+                        row.push(f64::NAN);
                         continue
                     }
 
-                    row.push(token.parse::<f32>()?);
+                    row.push(token.parse::<f64>()?);
                 }
             }
 
@@ -86,7 +86,7 @@ impl ToolShape{
     }
 
 
-    pub fn geometery(&self) -> &Vec<Vec<f32>>{
+    pub fn geometery(&self) -> &Vec<Vec<f64>>{
        return &self.geometery
     }
 

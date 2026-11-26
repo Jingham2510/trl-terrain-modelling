@@ -39,7 +39,7 @@ fn main() {
     let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
 
 
-    let mut terrain_model = TerrainModel::create((30.0_f32).to_radians());
+    let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
 
 
     /*
@@ -83,12 +83,12 @@ fn load_hmaps(current_fp : &str, target_fp : &str) -> Result<[Heightmap;2], anyh
 
 
 ///Load a trajectory as an initial guess 
-fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<[f32;3]>, anyhow::Error>{
+fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<[f64;3]>, anyhow::Error>{
 
     //Open the file
     let traj_file = File::open(initial_trajectory_fp)?;
 
-    let mut trajectory : Vec<[f32;3]> = vec![];
+    let mut trajectory : Vec<[f64;3]> = vec![];
 
     //Go line by line to get each waypoint
     for line in BufReader::new(traj_file).lines(){
@@ -124,7 +124,7 @@ fn load_trajectory(initial_trajectory_fp : &str) -> Result<Vec<[f32;3]>, anyhow:
 
 ///Test the effect of setting the k gain for erosion
 /// Erodes a singular column of terrain
-fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
+fn column_k_test_loop(fp : &str, k_min : f64, k_max : f64) {
 
     let k_min = (k_min * 100.0) as i32;
     let k_max = (k_max * 100.0) as i32;
@@ -133,7 +133,7 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
     for k in k_min..k_max{
 
         //Calculate the k value
-        let k = k as f32 / 100.0;
+        let k = k as f64 / 100.0;
 
         //Create a heightmap
         let mut base_map = Heightmap::new(1000, 1000);
@@ -144,7 +144,7 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
 
 
         //Create the terrain sim - no tool - no trajectory
-        let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f32).to_radians()), vec![], None);
+        let mut sim = TerrainSim::initialise(base_map, ToolShape::no_tool(), TerrainModel::create((30.0_f64).to_radians()), vec![], None);
 
         //Set the parametric k
         sim.set_erosion_gain(k);
@@ -167,7 +167,7 @@ fn column_k_test_loop(fp : &str, k_min : f32, k_max : f32) {
 
 ///Straight line test
 /// Parameterised k and interpolation steps
-fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_max : isize) -> Result<(), anyhow::Error>{
+fn line_interpolation_k_test(k_min : f64, k_max : f64, steps_min : isize, steps_max : isize) -> Result<(), anyhow::Error>{
 
     //Pre-rangify 
     let k_min = (k_min * 100.0) as i32;
@@ -190,7 +190,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
 
         for k in (k_min..k_max).step_by(5){
             //Calculate the k value
-            let k = k as f32 / 100.0;
+            let k = k as f64 / 100.0;
 
 
             //Create a heightmap at rest
@@ -200,7 +200,7 @@ fn line_interpolation_k_test(k_min : f32, k_max : f32, steps_min : isize, steps_
            
 
             //Create the terrain sim - no tool - no trajectory
-            let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f32).to_radians()), line_traj.clone(), Option::from(steps));
+            let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f64).to_radians()), line_traj.clone(), Option::from(steps));
 
            
             //Set the parametric k
@@ -253,7 +253,7 @@ pub fn padding_test(padding_min : isize, padding_max : isize){
         
 
         //Create the terrain sim - no tool - no trajectory
-        let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f32).to_radians()), line_traj.clone(), Option::from(10));
+        let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f64).to_radians()), line_traj.clone(), Option::from(10));
 
         
         //Set the parametric k

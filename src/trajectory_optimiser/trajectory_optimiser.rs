@@ -1,4 +1,4 @@
-use std::ops::Sub;
+use std::{io::Write, ops::Sub};
 
 use nalgebra::{DMatrix, DVector, Dyn, SymmetricEigen, VecStorage, iter};
 ///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
@@ -12,6 +12,11 @@ use na::{Vector, Matrix};
 
 use rand;
 use rand_distr::{Distribution, Normal};
+
+
+
+use std::fs::OpenOptions;
+use tracing::{info, error};
 
 
 
@@ -45,6 +50,8 @@ impl TrajectoryOptimiser{
         //Set the padding value to be low to increase speed of runs?
         soil_sim.set_erosion_padding(25);
         //Set k value to be low to increase the speed of the runs?
+
+        info!("Optimiser created");
 
 
         Ok(
@@ -103,10 +110,10 @@ impl TrajectoryOptimiser{
     /// Apapted from the psuedocode and matlab code provided here
     /// https://arxiv.org/pdf/1604.00772
     /// Used for optimising trajectories
-    pub fn pure_cmaes(&mut self) -> Result<Vec<[f64;3]>, anyhow::Error>{
+    pub fn pure_cmaes(&mut self, debug_fp : Option<&str>) -> Result<Vec<[f64;3]>, anyhow::Error>{
 
 
-
+        info!("CMA-ES setting up");
 
         //Optimisation constants
         const INIT_STEP_SIZE : f64 = 10.0; //10mm steps 
@@ -211,12 +218,15 @@ impl TrajectoryOptimiser{
         let mut rng =  rand::rng();
 
 
+        //Simulate the original trajcetory to estimate the best fitness
 
-        let mut best_fitness = f64::INFINITY;
+
+        let mut best_fitness = self.test_trajectory(self.trajectory.clone());
         let mut best_x = xmean.clone();
 
 
         println!("Optimisation starting....");
+        info!("Optimisation starting");
 
         while targ_eval < MAX_EVALS{
 
@@ -276,6 +286,9 @@ impl TrajectoryOptimiser{
             if fitnesses[0] < best_fitness{
                 best_fitness = fitnesses[0];
                 best_x = mutation_matrix.column(indexes[0]).into_owned()
+            }else{
+                println!("Mutated away from goal!");
+                info!("Bad mutation: {}", fitnesses[0]);
             }
 
             //Best parent z vectors in order
@@ -346,14 +359,43 @@ impl TrajectoryOptimiser{
                 println!("Warning: flat fitness");
             }
 
+            //If there is a debug filepath
+            if let Some(debug_fp) = debug_fp{
+
+                let fp = format!("{}_{}.txt", debug_fp, targ_eval);
+
+                //Save the best trajectory
+                let mut file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .open(fp)
+                .unwrap();                            
+
+                
+                let flat : Vec<f64>= best_x.iter().copied().collect();
+                let best_traj : Vec<[f64;3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+
+                let mut traj_string : String = String::new();
+
+                for coord in best_traj{
+                    let line = format!("({},{},{})\n", coord[0], coord[1], coord[2]);
+                    traj_string.push_str(&line);                  
+                }
+
+                file.write_all(traj_string.as_bytes())?;
+
+            };
+
 
             //Print the stats
             println!("Evaluation: {} - score: {}", targ_eval, fitnesses[0]);
+            info!("Evaluation: {} - score: {}", targ_eval, fitnesses[0]);
         }
 
 
         //Print the stats
         println!("BEST: Evaluation: {} - score: {}", targ_eval, best_fitness);
+        info!("BEST: Evaluation: {} - score: {}", targ_eval, best_fitness);
         
 
         //Extract the best trajectory
@@ -368,5 +410,6 @@ impl TrajectoryOptimiser{
 
 
 }
+
 
 

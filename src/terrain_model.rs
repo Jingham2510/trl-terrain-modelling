@@ -13,6 +13,10 @@ use anyhow::bail;
 
 use rayon::prelude::*;
 
+
+use std::fs::OpenOptions;
+use tracing::{info, error};
+
 ///A simplified terrain model - for topdown cell based modelling we only need a repose angle to model the erosion
 pub struct TerrainModel{
     ///The angle of repose in radians (for less computation)
@@ -293,11 +297,13 @@ impl TerrainSim{
 
     ///Set the erosion gain of the simulation
     pub fn set_erosion_gain(&mut self, new_gain :f64){
+         info!("Padding set to {}", new_gain);
         self.erosion_gain = new_gain
     }
 
     ///Set the erosion padding of the simulation
     pub fn set_erosion_padding(&mut self, new_padding : isize){
+        info!("Padding set to {}", new_padding);
         self.erosion_padding = new_padding
     }
 

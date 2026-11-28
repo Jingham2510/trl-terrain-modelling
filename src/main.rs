@@ -18,14 +18,37 @@ use std::io::{BufRead, BufReader, Write};
 use anyhow::Error;
 use std::time::Instant;
 
+
+use std::fs::OpenOptions;
+use tracing::{info, error};
+
 use crate::terrain_model::{TerrainModel, TerrainSim};
 use crate::tool::ToolShape;
+use crate::trajectory_optimiser::error_calc;
 
 mod tool;
 mod terrain_model;
 mod trajectory_optimiser;
 
+
 fn main() {
+
+
+    //Create a blank logging file in the output (or overwrite the previous log if it exists)
+    let log_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open("log.log")
+        .unwrap();
+
+    //Start the logging tool
+    tracing_subscriber::fmt()
+    .with_max_level(tracing::Level::DEBUG)
+    .with_target(false)
+    .with_writer(log_file)
+    .init();
+
+    info!("Logging started");
 
  
     //Load the heightmaps
@@ -41,28 +64,15 @@ fn main() {
 
     let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
 
-
-    /*
-    let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(1));
-
-
-    let start = Instant::now();
-
-    terrain_sim.simulate(None);
-
-    let finish = Instant::now();
-
-    terrain_sim.save_model_map("results/hmap_0");
-
-    println!("Simulation took {} seconds", (finish-start).as_secs());
-    */
-
     
-    
-  
-    let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current, target, trajectory, None, terrain_model, tool).unwrap();
+    let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current.clone(), target, trajectory, None, terrain_model, tool.clone()).unwrap();
 
-    optimiser.pure_cmaes();
+    let best_traj = optimiser.pure_cmaes(Some("debug/test")).unwrap();
+    
+
+
+    simulate_debug(25);
+
 
 
 }
@@ -202,6 +212,7 @@ fn line_interpolation_k_test(k_min : f64, k_max : f64, steps_min : isize, steps_
             //Create the terrain sim - no tool - no trajectory
             let mut sim = TerrainSim::initialise(base_map, tool.clone(), TerrainModel::create((30.0_f64).to_radians()), line_traj.clone(), Option::from(steps));
 
+
            
             //Set the parametric k
             sim.set_erosion_gain(k);
@@ -279,4 +290,60 @@ pub fn padding_test(padding_min : isize, padding_max : isize){
     }    
 
     
+}
+
+
+
+///Simulate all the debug trajectories
+fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
+
+    //The debug fp location
+    const DEBUG_FP : &str = "debug/";
+
+    //For every trajectory file in the debug folder
+
+
+
+    for traj_fp in fs::read_dir(DEBUG_FP).unwrap(){
+
+        let traj_fp = traj_fp.unwrap().path().into_string().unwrap();
+
+        //Load the heightmaps
+        let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
+
+
+        //Load the trajectory
+        let trajectory = load_trajectory(&traj_fp).expect("Failed to load trajectory");
+
+        //Load the desired tool
+        let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
+
+
+        let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
+
+
+        let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(padding));
+
+        terrain_sim.set_erosion_padding(100);
+
+
+        let start = Instant::now();
+
+        terrain_sim.simulate(None);
+
+        let finish = Instant::now();
+
+        let out_fp = format!("{}_hmap", traj_fp);
+
+        terrain_sim.save_model_map(&out_fp);
+
+        println!("Simulation took {} seconds", (finish-start).as_secs());
+
+
+    };
+
+
+    Ok(())
+
+
 }

@@ -1,2 +1,2 @@
 pub mod trajectory_optimiser;
-mod error_calc;
+pub mod error_calc;

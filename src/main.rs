@@ -48,6 +48,7 @@ fn main() {
     .with_writer(log_file)
     .init();
 
+  
     info!("Logging started");
 
  
@@ -65,13 +66,17 @@ fn main() {
     let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
 
     
-    let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current.clone(), target, trajectory, None, terrain_model, tool.clone()).unwrap();
+    //let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current.clone(), target, trajectory, None, terrain_model, tool.clone()).unwrap();
 
-    let best_traj = optimiser.pure_cmaes(Some("debug/test")).unwrap();
+
+
+    //let debug_fp = Some("debug/test");
+    //let best_traj = optimiser.pure_cmaes(debug_fp).unwrap();
     
+  
 
 
-    simulate_debug(25);
+    simulate_debug(100);
 
 
 
@@ -308,6 +313,8 @@ fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
 
         let traj_fp = traj_fp.unwrap().path().into_string().unwrap();
 
+        println!("{}", traj_fp);
+
         //Load the heightmaps
         let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -322,9 +329,9 @@ fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
         let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
 
 
-        let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(padding));
+        let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(10));
 
-        terrain_sim.set_erosion_padding(100);
+        terrain_sim.set_erosion_padding(padding);
 
 
         let start = Instant::now();

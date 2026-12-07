@@ -1,7 +1,9 @@
+
+///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
 use std::{io::Write, ops::Sub};
 
 use nalgebra::{DMatrix, DVector, Dyn, SymmetricEigen, VecStorage, iter};
-///Estimates the output terrain based on a trajectory and modifies the trajectory to get closer to a desired trajectory
+use rayon::prelude::*;
 
 use rustgeomapping::data_types::heightmap::Heightmap;
 
@@ -89,12 +91,10 @@ impl TrajectoryOptimiser{
         //Run the simulation
         self.soil_sim.simulate(None);
 
-
          //Get the output heightmap
         let out_map = self.soil_sim.get_map();
 
         //Compare the heightmaps 
-
 
         let diff_map = self.desired_map.clone() - out_map;
 
@@ -102,8 +102,32 @@ impl TrajectoryOptimiser{
         //Return the error
         error_calc::l2_norm(diff_map)
 
+    }
+
+
+        ///Runs a simulation of the given trajectory and return a fitness score
+    fn par_test_trajectory(&self, sim: &mut TerrainSim, new_traj : Vec<[f64;3]>) -> f64{
+
+
+        //Reset the simulation
+        sim.reset(new_traj, self.traj_interpolation, self.initial_map.clone());
+
+        //Run the simulation
+        sim.simulate(None);
+
+         //Get the output heightmap
+        let out_map = sim.get_map();
+
+        //Compare the heightmaps 
+
+        let diff_map = self.desired_map.clone() - out_map;
+
+
+        //Return the error
+        error_calc::l2_norm(diff_map)
 
     }
+
 
 
     ///An implementation of pure CMA-ES
@@ -116,12 +140,12 @@ impl TrajectoryOptimiser{
         info!("CMA-ES setting up");
 
         //Optimisation constants
-        const INIT_STEP_SIZE : f64 = 10.0; //10mm steps 
+        const INIT_STEP_SIZE : f64 = 1.0; //1mm steps 
         const TARG_ERR : f64 = 1e-7;
         const MAX_EVALS : usize = 20000;
 
+        let mut sim_template = self.soil_sim.clone();
 
-    
 
         //Numer of trajectory coordinates to optimise (3 points per trajectory point)
         let N = self.trajectory.len() * 3;
@@ -225,14 +249,34 @@ impl TrajectoryOptimiser{
         let mut best_x = xmean.clone();
 
 
+
+        //Create a debug output file
+        let mut db_log = if let Some(db_fp) = debug_fp{
+            let db_fp = format!("{}_debug_data.txt", db_fp);
+
+            let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(db_fp)?;
+
+
+            file.write_all("iteration,fitness,step_size\n".as_bytes())?;
+
+
+            Some(file)
+
+        }else{
+            None
+        };                            
+
+
+
+
         println!("Optimisation starting....");
         info!("Optimisation starting");
 
         while targ_eval < MAX_EVALS{
-
-
-            //Empty the fitnesses
-            fitnesses.clear();
 
             //Pre-calc BD
             let BD = &B * &D;
@@ -246,21 +290,22 @@ impl TrajectoryOptimiser{
             
 
             //Generate the mutations
-            for (i, mut col) in mutation_matrix.column_iter_mut().enumerate(){
-                //Generate the distribution for this column 
-                col.copy_from(&(&xmean + step_size *(&BD * norm_dist_matrix.column(i)))); 
-            }
+            mutation_matrix = &BD * &norm_dist_matrix;
+            mutation_matrix *= step_size;
+            for mut col in mutation_matrix.column_iter_mut() { col += &xmean; }
+            
+            
+            //Generate and test the trajectories in parallel
+            let trajs: Vec<Vec<[f64;3]>> = mutation_matrix.column_iter()
+            .map(|c| c.as_slice().chunks_exact(3).map(|p| [p[0],p[1],p[2]]).collect())
+            .collect();
 
-            for col in mutation_matrix.column_iter(){
-
-                let mut flat : Vec<f64> = col.iter().copied().collect();
-
-                //Collate each trajectory into its 3D points
-                let mutated_traj : Vec<[f64;3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-
-                //Assess the mutated trajectories fitness (score) -- simulate the result
-                fitnesses.push(self.test_trajectory(mutated_traj));
-            }
+            fitnesses  = trajs.into_par_iter()
+            .map_init(
+                || sim_template.clone(), 
+                |sim, traj| self.par_test_trajectory(sim, traj),
+            )
+            .collect();
 
             //Sort by fitness (score - lower fitness means less error)        
             //Also sort the indexes - we can cheat this by storing the index of the fitness alongside the fitness
@@ -287,7 +332,6 @@ impl TrajectoryOptimiser{
                 best_fitness = fitnesses[0];
                 best_x = mutation_matrix.column(indexes[0]).into_owned()
             }else{
-                println!("Mutated away from goal!");
                 info!("Bad mutation: {}", fitnesses[0]);
             }
 
@@ -328,7 +372,7 @@ impl TrajectoryOptimiser{
                     * selected_steps.transpose();
                 
             //Adapt the step size
-            step_size *= ((step_size_decay_rate/step_size_damping) * (step_size_evolution_path.norm()/-expectation - 1.0)).exp();
+            step_size *= ((step_size_decay_rate/step_size_damping) * (step_size_evolution_path.norm()/expectation - 1.0)).exp();
 
 
             //Update B and D from C
@@ -336,7 +380,7 @@ impl TrajectoryOptimiser{
                 eigenval = targ_eval;
                 
                 //Enforce symmetry
-                let C = &C + C.transpose() * 0.5;
+                C = (&C + C.transpose()) * 0.5;
 
                 //Eigen decomposition to calculate B and D
                 let eig = SymmetricEigen::new(C.clone());
@@ -345,18 +389,6 @@ impl TrajectoryOptimiser{
                 //Eigen values clapmed so no NANs appear
                 D = DMatrix::from_diagonal(&eig.eigenvalues.map(|x| x.max(1e-20).sqrt()));
 
-            }
-
-            //If target is close enough (quit)
-            if fitnesses[0] < TARG_ERR{
-                break;
-            }
-
-            //Escape flat fitness
-            if fitnesses[0] == fitnesses[(0.7*pop_size as f64).ceil() as usize - 1]{
-                //Increase the step size
-                step_size = step_size * (0.2 + step_size_decay_rate/step_size_damping).exp();
-                println!("Warning: flat fitness");
             }
 
             //If there is a debug filepath
@@ -368,6 +400,7 @@ impl TrajectoryOptimiser{
                 let mut file = OpenOptions::new()
                 .create(true)
                 .write(true)
+                .truncate(true)
                 .open(fp)
                 .unwrap();                            
 
@@ -384,7 +417,27 @@ impl TrajectoryOptimiser{
 
                 file.write_all(traj_string.as_bytes())?;
 
+
+                let db_line = format!("{},{},{}\n", targ_eval, best_fitness, step_size);
+                db_log.as_ref().unwrap().write_all(db_line.as_bytes())?;
+
+
             };
+
+            //If target is close enough (quit)
+            if best_fitness < TARG_ERR{
+                break;
+            }
+
+            //Escape flat fitness
+            if fitnesses[0] == fitnesses[(0.7*pop_size as f64).ceil() as usize - 1]{
+                //Increase the step size
+                step_size = step_size * (0.2 + step_size_decay_rate/step_size_damping).exp();
+                println!("Warning: flat fitness");
+                info!("Flat fitness");
+
+            }
+
 
 
             //Print the stats

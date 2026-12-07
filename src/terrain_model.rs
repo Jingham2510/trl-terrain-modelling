@@ -18,6 +18,7 @@ use std::fs::OpenOptions;
 use tracing::{info, error};
 
 ///A simplified terrain model - for topdown cell based modelling we only need a repose angle to model the erosion
+#[derive(Clone)]
 pub struct TerrainModel{
     ///The angle of repose in radians (for less computation)
     repose_angle : f64
@@ -63,6 +64,7 @@ impl Display for ContactType{
 }
 
 ///The map that contains the tool and the trajectory path
+#[derive(Clone)]
 struct ContactMap{
     ///The contact map itself (overlayed onto the terrain map to calculate where the contact occurs)
     map : Vec<Vec<ContactType>>,
@@ -82,6 +84,7 @@ struct ContactMap{
 
 
 }
+
 
 impl ContactMap{
 
@@ -255,6 +258,7 @@ impl ContactMap{
 }
 
 ///The terrain simulation
+#[derive(Clone)]
 pub struct TerrainSim{
 
     ///The heightmap being modelled

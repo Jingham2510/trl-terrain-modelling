@@ -137,10 +137,11 @@ impl TrajectoryOptimiser{
         info!("CMA-ES setting up");
 
         //Optimisation constants
-        const INIT_STEP_SIZE : f64 = 3.0; //3mm steps 
+        const INIT_STEP_SIZE : f64 = 10.0; //10mm steps 
         const CELL_SIZE : f64 = 1.0;
         const TARG_ERR : f64 = 1e-7;
         const MAX_EVALS : usize = 20000;
+        const STALE_LIMIT : usize = 10;
 
         let mut sim_template = self.soil_sim.clone();
         let mut fidelity_mode = 0;
@@ -248,7 +249,7 @@ impl TrajectoryOptimiser{
         //Simulate the original trajcetory to estimate the best fitness
 
 
-        let mut best_fitness = self.test_trajectory(self.trajectory.clone());
+        let mut best_fitness = self.par_test_trajectory(&mut sim_template, self.trajectory.clone());
         let mut best_x = xmean.clone();
 
 
@@ -278,6 +279,8 @@ impl TrajectoryOptimiser{
 
         println!("Optimisation starting....");
         info!("Optimisation starting");
+
+        let mut stale : usize = 0;
 
         while targ_eval < MAX_EVALS{
 
@@ -333,9 +336,11 @@ impl TrajectoryOptimiser{
 
             if fitnesses[0] < best_fitness{
                 best_fitness = fitnesses[0];
-                best_x = mutation_matrix.column(indexes[0]).into_owned()
+                best_x = mutation_matrix.column(indexes[0]).into_owned();
+                stale = 0;
             }else{
                 info!("Bad mutation: {}", fitnesses[0]);
+                stale += 1;
             }
 
             //Best parent z vectors in order
@@ -428,7 +433,7 @@ impl TrajectoryOptimiser{
             };
 
             //If target is close enough (quit)
-            if best_fitness < TARG_ERR{
+            if best_fitness < TARG_ERR && fidelity_mode >= 2{
                 break;
             }
 
@@ -441,7 +446,7 @@ impl TrajectoryOptimiser{
             }
 
             //If the step size is small than a cell - increase the fidelity of the sim
-            if step_size <= CELL_SIZE{
+            if step_size * D.diagonal().max() < CELL_SIZE || stale > 7{
 
 
                 if fidelity_mode == 0{
@@ -469,7 +474,8 @@ impl TrajectoryOptimiser{
                     fidelity_mode = 2
                 }else{
 
-                    //Maybe implement increasing the trajectory interpolation?                    
+                    //Maybe implement increasing the trajectory interpolation?   
+                    break;                 
                 }
 
                 // Full solver state reset for the new landscape
@@ -490,6 +496,9 @@ impl TrajectoryOptimiser{
                 best_x = xmean.clone();
                 best_fitness = self.par_test_trajectory(&mut sim_template.clone(), mean_traj);
                 targ_eval += 1;
+
+
+                stale = 0;
 
                 info!("Fidelity mode changed to: {}", fidelity_mode);
 

@@ -8,13 +8,13 @@
 /// -Select a tool from a specified tool file (which is a bounding box matrix where the tool is represented by filled cells) (DONE)
 ///                    - The value in a cell determines the height (m) that they are above the lowest part of the tool (SPHERE MADE)
 /// Imported trajcetory gets projected onto the current terrain to act as a first guess (consider reassignment) (done)
-/// Terrain modelling using the 'crpapy model' runs and generates a new heightmap (which can be compared with real measurement to look at effectiveness of solution)
-/// This new heightmap then gets compared with the desired heightmap and used to calculate a score/error
+/// Terrain modelling using the 'crpapy model' runs and generates a new heightmap (which can be compared with real measurement to look at effectiveness of solution) (done)
+/// This new heightmap then gets compared with the desired heightmap and used to calculate a score/error (done)
 /// This can be used as the basis for an optimisation problem (then maybe an ML solution?)
 
 use rustgeomapping::data_types::heightmap::Heightmap;
 use std::fs::{self, File, read};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use anyhow::Error;
 use std::time::Instant;
 
@@ -72,11 +72,9 @@ fn main() {
 
     let debug_fp = Some("debug/test");
     let best_traj = optimiser.pure_cmaes(debug_fp).unwrap();
-    
-  
+      
 
-
-    //simulate_debug(100);
+    println!("{:?}", simulate_debug("test"));
 
 
 
@@ -300,18 +298,46 @@ pub fn padding_test(padding_min : isize, padding_max : isize){
 
 
 ///Simulate all the debug trajectories
-fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
+fn simulate_debug(test_name : &str) -> Result<(), anyhow::Error>{
 
     //The debug fp location
     const DEBUG_FP : &str = "debug/";
 
+    //Open the debug log file
+    let debug_log_fp = format!("{}/{}_debug_data.txt", DEBUG_FP, test_name);    
+
+    //Extract the sim information for each stage
+    let debug_log = OpenOptions::new()
+                                        .read(true)
+                                        .open(debug_log_fp)?;
+
+    let mut paddings : Vec<isize> = vec![];
+    let mut gains : Vec<f64> = vec![];
+
+    for line in BufReader::new(debug_log).lines().skip(1){
+        
+
+        let line = line.unwrap();               
+        let line_split : Vec<&str> = line .split(",").collect();
+        
+        paddings.push(line_split[4].parse()?);
+        gains.push(line_split[3].parse()?)
+
+    }
+
+
+
+    let re = regex::Regex::new(r"[0-9]")?;
+
     //For every trajectory file in the debug folder
-
-
-
     for traj_fp in fs::read_dir(DEBUG_FP).unwrap(){
 
         let traj_fp = traj_fp.unwrap().path().into_string().unwrap();
+        
+        //Skip the debug log file
+        if traj_fp.ends_with("_data.txt"){
+            continue;
+        }
 
         println!("{}", traj_fp);
 
@@ -322,6 +348,14 @@ fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
         //Load the trajectory
         let trajectory = load_trajectory(&traj_fp).expect("Failed to load trajectory");
 
+
+
+        //Get the iteration number
+        let iter_num  : Vec<&str> = re.find_iter(&traj_fp).map(|m| m.as_str()).collect();
+        let iter_num : usize = iter_num.join("").parse()?;
+        let index : usize = (iter_num / 17) - 1;
+              
+
         //Load the desired tool
         let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
 
@@ -331,7 +365,9 @@ fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
 
         let mut terrain_sim = TerrainSim::initialise(current, tool, terrain_model, trajectory, Option::from(10));
 
-        terrain_sim.set_erosion_padding(padding);
+        terrain_sim.set_erosion_gain(gains[index]);
+        terrain_sim.set_erosion_padding(paddings[index]);
+
 
 
         let start = Instant::now();
@@ -349,8 +385,84 @@ fn simulate_debug(padding : isize) -> Result<(), anyhow::Error>{
 
     };
 
-
     Ok(())
+}
+
+
+
+///Run a set of randomised trajectories
+fn fidelity_test() -> Result<(), anyhow::Error>{
+
+
+    //Prepare the fidelity ranking list
+    let mut fidelity_rankings : Vec<[usize; 10]> =  vec![];
+
+    let fidelity_settings = [(0.0, 0), (0.1, 10), (0.3, 10), (0.5, 50), (0.7, 100)];
+
+    //Create a baseline terrain sim
+    //Load the heightmaps
+    let [mut current,  _] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
+
+    //Load the trajectory
+    let base_trajectory = load_trajectory("data/trajectory.txt").expect("Failed to load trajectory");
+
+    //Load the desired tool
+    let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
+
+    let mut soil_model = TerrainModel::create((30.0_f64).to_radians());
+
+    let mut baseline_sim = TerrainSim::initialise(current, tool, soil_model, base_trajectory, Some(10));
+
+
+    //load 9 extra baseline trajectories
+    
+    //Static trajectory
+    let traj_2  = vec![[302.0,2303.0,-125.0], [302.0,2303.0,-125.0]];
+    //Horizontal line trajectory
+    let traj_3  = vec![[100.0,2303.0,-125.0], [800.0,2303.0,-125.0]];
+
+    //Vertical line trajectory
+    let traj_4  = vec![[500.0, 1000.0,-125.0], [500.0,2000.0,-125.0]];
+
+    //Diagonal trajectory
+    let traj_4  = vec![[500.0, 1000.0,-125.0], [950.0,2000.0,-125.0]];
+
+    //Triangular trajectory
+    let traj_5 = vec![[500.0, 1000.0,-125.0], [950.0, 2000.0,-125.0], [50.0, 2000.0,-125.0], [500.0, 1000.0,-125.0]];
+
+    let trajectories : [Vec<[f64;3]>; 10]= [base_trajectory, traj_2, traj_3, traj_4, traj_5];
+
+    //For every fidelity of interest
+    for setting in fidelity_settings{
+
+        baseline_sim.set_erosion_gain(setting.0);
+        baseline_sim.set_erosion_padding(setting.1);
+
+        let mut setting_score : [f64; 10] = [0.0;10];
+
+        //Simulate each trajectory
+        for (i, trajectory) in trajectories.iter().enumerate(){
+
+
+            baseline_sim.reset(trajectory.to_vec(), Some(10), current);
+
+            baseline_sim.simulate(None);
+
+            //Calculate the error of each trajectory output - in this instance - how much they change the map
+            setting_score[i] = error_calc::l2_norm(baseline_sim.get_map() - current);
+        }
+
+        //Order and rank the outputs
+
+
+
+    }
+
+    //print the rankings
+    
+
+
+    todo!()
 
 
 }

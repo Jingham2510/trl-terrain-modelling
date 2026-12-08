@@ -66,17 +66,17 @@ fn main() {
     let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
 
     
-    //let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current.clone(), target, trajectory, None, terrain_model, tool.clone()).unwrap();
+    let mut optimiser = trajectory_optimiser::trajectory_optimiser::TrajectoryOptimiser::intialise(current.clone(), target, trajectory, None, terrain_model, tool.clone()).unwrap();
 
 
 
-    //let debug_fp = Some("debug/test");
-    //let best_traj = optimiser.pure_cmaes(debug_fp).unwrap();
+    let debug_fp = Some("debug/test");
+    let best_traj = optimiser.pure_cmaes(debug_fp).unwrap();
     
   
 
 
-    simulate_debug(100);
+    //simulate_debug(100);
 
 
 

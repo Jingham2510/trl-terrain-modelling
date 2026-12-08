@@ -49,9 +49,6 @@ impl TrajectoryOptimiser{
         //Create the terrain simulator
         let mut soil_sim = TerrainSim::initialise(initial_map.clone(), tool, model, initial_trajectory.clone(), interpolation_steps);
 
-        //Set the padding value to be low to increase speed of runs?
-        soil_sim.set_erosion_padding(25);
-        //Set k value to be low to increase the speed of the runs?
 
         info!("Optimiser created");
 
@@ -140,11 +137,17 @@ impl TrajectoryOptimiser{
         info!("CMA-ES setting up");
 
         //Optimisation constants
-        const INIT_STEP_SIZE : f64 = 1.0; //1mm steps 
+        const INIT_STEP_SIZE : f64 = 3.0; //3mm steps 
+        const CELL_SIZE : f64 = 1.0;
         const TARG_ERR : f64 = 1e-7;
         const MAX_EVALS : usize = 20000;
 
         let mut sim_template = self.soil_sim.clone();
+        let mut fidelity_mode = 0;
+        let mut sim_padding = 10;
+        let mut sim_gain = 0.3;
+        sim_template.set_erosion_padding(sim_padding);
+        sim_template.set_erosion_gain(sim_gain);
 
 
         //Numer of trajectory coordinates to optimise (3 points per trajectory point)
@@ -261,7 +264,7 @@ impl TrajectoryOptimiser{
             .open(db_fp)?;
 
 
-            file.write_all("iteration,fitness,step_size\n".as_bytes())?;
+            file.write_all("iteration,fitness,step_size,sim_gain,sim_padding\n".as_bytes())?;
 
 
             Some(file)
@@ -418,7 +421,7 @@ impl TrajectoryOptimiser{
                 file.write_all(traj_string.as_bytes())?;
 
 
-                let db_line = format!("{},{},{}\n", targ_eval, best_fitness, step_size);
+                let db_line = format!("{},{},{},{},{}\n", targ_eval, best_fitness, step_size, sim_gain, sim_padding);
                 db_log.as_ref().unwrap().write_all(db_line.as_bytes())?;
 
 
@@ -435,6 +438,60 @@ impl TrajectoryOptimiser{
                 step_size = step_size * (0.2 + step_size_decay_rate/step_size_damping).exp();
                 println!("Warning: flat fitness");
                 info!("Flat fitness");
+            }
+
+            //If the step size is small than a cell - increase the fidelity of the sim
+            if step_size <= CELL_SIZE{
+
+
+                if fidelity_mode == 0{
+
+                    //Use a smaller step size
+                    step_size = 0.5 * INIT_STEP_SIZE;
+                    //Increase the fidelity of the sim
+                    sim_gain = 0.5;
+                    sim_padding = 50;
+
+                    sim_template.set_erosion_gain(sim_gain);
+                    sim_template.set_erosion_padding(sim_padding);
+
+
+                    fidelity_mode = 1;
+                }else if fidelity_mode == 1{
+                    //Use a smaller step size
+                    step_size = 0.25 * INIT_STEP_SIZE;
+                    //Increase the fidelity of the sim
+                    sim_gain = 0.7;
+                    sim_padding = 100;
+                    sim_template.set_erosion_gain(sim_gain);
+                    sim_template.set_erosion_padding(sim_padding);
+
+                    fidelity_mode = 2
+                }else{
+
+                    //Maybe implement increasing the trajectory interpolation?                    
+                }
+
+                // Full solver state reset for the new landscape
+                C = DMatrix::<f64>::identity(N, N);
+                B = DMatrix::<f64>::identity(N, N);
+                D = DMatrix::<f64>::identity(N, N);
+                c_evolution_path = DVector::<f64>::zeros(N);
+                step_size_evolution_path = DVector::<f64>::zeros(N);
+                eigenval = targ_eval;
+
+                // Re-score current mean/best under the new fidelity so best_fitness stays valid
+                let mean_traj: Vec<[f64; 3]> = xmean
+                    .as_slice()
+                    .chunks_exact(3)
+                    .map(|c| [c[0], c[1], c[2]])
+                    .collect();
+
+                best_x = xmean.clone();
+                best_fitness = self.par_test_trajectory(&mut sim_template.clone(), mean_traj);
+                targ_eval += 1;
+
+                info!("Fidelity mode changed to: {}", fidelity_mode);
 
             }
 

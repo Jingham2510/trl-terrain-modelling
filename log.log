@@ -1,12 +1,12 @@
-[2m2026-12-03T20:10:30.551867Z[0m [32m INFO[0m Logging started
-[2m2026-12-03T20:10:30.711128Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:12:02.528451Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:13:40.094252Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:15:29.662438Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:17:22.660736Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:19:10.129735Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:21:01.117801Z[0m [32m INFO[0m Padding set to 100
-[2m2026-12-03T20:22:49.849985Z[0m [32m INFO[0m Padding set to 100
+[2m2026-12-08T12:27:54.944806Z[0m [32m INFO[0m Logging started
+[2m2026-12-08T12:27:55.012020Z[0m [32m INFO[0m Optimiser created
+[2m2026-12-08T12:27:55.012041Z[0m [32m INFO[0m CMA-ES setting up
+[2m2026-12-08T12:27:55.018022Z[0m [32m INFO[0m Padding set to 10
+[2m2026-12-08T12:27:55.018036Z[0m [32m INFO[0m Padding set to 0.3
+[2m2026-12-08T12:28:04.509373Z[0m [32m INFO[0m Optimisation starting
+[2m2026-12-08T12:28:43.952992Z[0m [32m INFO[0m Bad mutation: 46.66269302368164
+[2m2026-12-08T12:28:43.953303Z[0m [32m INFO[0m Evaluation: 17 - score: 46.66269302368164
+[32m INFO[0m Padding set to 100
 [2m2026-12-03T20:24:41.463226Z[0m [32m INFO[0m Padding set to 100
 [2m2026-12-03T20:26:36.600441Z[0m [32m INFO[0m Padding set to 100
 [2m2026-12-03T20:28:26.525715Z[0m [32m INFO[0m Padding set to 100

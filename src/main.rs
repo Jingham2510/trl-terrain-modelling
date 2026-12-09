@@ -52,6 +52,7 @@ fn main() {
     info!("Logging started");
 
  
+ /*
     //Load the heightmaps
     let [mut current, mut target] = load_hmaps("data/current.txt", "data/target.txt").expect("Failed to load heightmaps");
 
@@ -76,7 +77,9 @@ fn main() {
 
     println!("{:?}", simulate_debug("test"));
 
+*/
 
+    independent_traj_fidelity_test();
 
 }
 
@@ -391,13 +394,14 @@ fn simulate_debug(test_name : &str) -> Result<(), anyhow::Error>{
 
 
 ///Run a set of randomised trajectories
-fn fidelity_test() -> Result<(), anyhow::Error>{
+fn independent_traj_fidelity_test() -> Result<(), anyhow::Error>{
 
+    const RESULTS_FP : &str = "results/";
 
     //Prepare the fidelity ranking list
     let mut fidelity_rankings : Vec<[usize; 10]> =  vec![];
 
-    let fidelity_settings = [(0.0, 0), (0.1, 10), (0.3, 10), (0.5, 50), (0.7, 100)];
+    let fidelity_settings = [(0.0, 0), (0.1, 10), (0.3, 10), (0.3, 50), (0.4, 75), (0.5, 50), (0.5, 75), (0.5, 100), (0.7, 100), (0.8, 125), (0.9, 150)];
 
     //Create a baseline terrain sim
     //Load the heightmaps
@@ -406,34 +410,49 @@ fn fidelity_test() -> Result<(), anyhow::Error>{
     //Load the trajectory
     let base_trajectory = load_trajectory("data/trajectory.txt").expect("Failed to load trajectory");
 
+    //Generate around 10 trajectories that are similar to the baseline provided trajectory
+    let trajectories : [Vec<[f64;3]>; 10] = 
+
     //Load the desired tool
     let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
 
     let mut soil_model = TerrainModel::create((30.0_f64).to_radians());
 
-    let mut baseline_sim = TerrainSim::initialise(current, tool, soil_model, base_trajectory, Some(10));
+    let mut baseline_sim = TerrainSim::initialise(current.clone(), tool, soil_model, base_trajectory.clone(), Some(10));
 
 
-    //load 9 extra baseline trajectories
+    //load 9 extra baseline trajectories -- all independent (i.e. no crossed paths)
     
     //Static trajectory
-    let traj_2  = vec![[302.0,2303.0,-125.0], [302.0,2303.0,-125.0]];
+    let no_movement  = vec![[302.0,2303.0,-125.0], [302.0,2303.0,-125.0]];
     //Horizontal line trajectory
-    let traj_3  = vec![[100.0,2303.0,-125.0], [800.0,2303.0,-125.0]];
+    let hori_line  = vec![[100.0,2303.0,-125.0], [800.0,2303.0,-125.0]];
 
     //Vertical line trajectory
-    let traj_4  = vec![[500.0, 1000.0,-125.0], [500.0,2000.0,-125.0]];
+    let vert_line  = vec![[500.0, 1000.0,-125.0], [500.0,2000.0,-125.0]];
 
     //Diagonal trajectory
-    let traj_4  = vec![[500.0, 1000.0,-125.0], [950.0,2000.0,-125.0]];
+    let diag_line  = vec![[500.0, 1000.0,-125.0], [950.0,2000.0,-125.0]];
 
     //Triangular trajectory
-    let traj_5 = vec![[500.0, 1000.0,-125.0], [950.0, 2000.0,-125.0], [50.0, 2000.0,-125.0], [500.0, 1000.0,-125.0]];
+    let triangle = vec![[500.0, 1000.0,-125.0], [950.0, 2000.0,-125.0], [50.0, 2000.0,-125.0], [500.0, 1000.0,-125.0]];
 
-    let trajectories : [Vec<[f64;3]>; 10]= [base_trajectory, traj_2, traj_3, traj_4, traj_5];
+    //Rectangular trajectory
+    let rectangle = vec![[250.0, 500.0,-125.0], [250.0, 1000.0,-125.0], [500.0, 1000.0,-125.0], [500.0, 500.0,-125.0], [250.0, 500.0,-125.0]];
+
+    //Z-shaped trajectory
+    let traj_8 = vec![[100.0, 100.0,-125.0], [900.0, 100.0,-125.0], [100.0, 2250.0,-125.0], [900.0, 2250.0,-125.0]];
+
+    //Diamond trajectory
+    let traj_9 = vec![[500.0, 250.0,-125.0], [750.0, 500.0, -125.0], [500.0, 750.0, -125.0], [250.0, 500.0, -125.0], [500.0,250.0, -125.0]];
+
+    //Undulating straight line
+    let traj_10 = vec![[250.0, 500.0,-125.0], [450.0, 500.0, 0.0], [650.0, 500.0, -200.0]];
+
+    let trajectories : [Vec<[f64;3]>; 10]= [base_trajectory, no_movement, hori_line, vert_line, diag_line, triangle, rectangle, traj_8, traj_9, traj_10];
 
     //For every fidelity of interest
-    for setting in fidelity_settings{
+    for (i, setting) in fidelity_settings.iter().enumerate(){
 
         baseline_sim.set_erosion_gain(setting.0);
         baseline_sim.set_erosion_padding(setting.1);
@@ -441,28 +460,64 @@ fn fidelity_test() -> Result<(), anyhow::Error>{
         let mut setting_score : [f64; 10] = [0.0;10];
 
         //Simulate each trajectory
-        for (i, trajectory) in trajectories.iter().enumerate(){
+        for (j, trajectory) in trajectories.iter().enumerate(){
 
 
-            baseline_sim.reset(trajectory.to_vec(), Some(10), current);
+            baseline_sim.reset(trajectory.to_vec(), Some(10), current.clone());
 
-            baseline_sim.simulate(None);
+            baseline_sim.simulate(None)?;
+
+            //Save the output sim
+            let out_fp = format!("{}setting_{}_traj_{}_hmap", RESULTS_FP, i, j);
+            baseline_sim.get_map().save_to_file(&out_fp)?;
 
             //Calculate the error of each trajectory output - in this instance - how much they change the map
-            setting_score[i] = error_calc::l2_norm(baseline_sim.get_map() - current);
+            setting_score[j] = error_calc::l2_norm(baseline_sim.get_map() - current.clone());
+
         }
 
         //Order and rank the outputs
+        let mut zipped : Vec<(usize, f64)> = setting_score.clone().into_iter().enumerate().map(|(i, fitness)| {
+            (i, fitness)
+        }).collect();
 
+        zipped.sort_unstable_by(|a, b|{
+            (a.1).total_cmp(&b.1)
+        });
 
+        let mut rankings: [usize; 10] = [0; 10];
+
+        for (i, item) in zipped.iter().enumerate(){
+            rankings[i] = item.0
+        }
+
+        fidelity_rankings.push(rankings);
+
+        println!("{}, {} setting complete", setting.0, setting.1);
 
     }
 
     //print the rankings
-    
+    println!("{:?}", fidelity_rankings);
+
+    let res_fp = format!("{}rank.txt", RESULTS_FP);
+
+    let mut file = OpenOptions::new()
+    .create(true)
+    .write(true)
+    .truncate(true)
+    .open(res_fp)
+    .unwrap(); 
+
+    for ranking in fidelity_rankings{
+        let line = format!("{:?}\n", ranking);
+        file.write_all(line.as_bytes());
+    }
 
 
-    todo!()
+                                        
+
+    Ok(())
 
 
 }

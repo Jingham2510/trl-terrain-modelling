@@ -13,14 +13,16 @@
 /// This can be used as the basis for an optimisation problem (then maybe an ML solution?)
 
 use rustgeomapping::data_types::heightmap::Heightmap;
-use std::fs::{self, File, read};
+use std::fs::{self, File, read_dir};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::ops::Index;
 use anyhow::Error;
 use std::time::Instant;
 
 
 use std::fs::OpenOptions;
 use tracing::{info, error};
+use glob::glob;
 
 use crate::terrain_model::{TerrainModel, TerrainSim};
 use crate::tool::ToolShape;
@@ -29,6 +31,7 @@ use crate::trajectory_optimiser::error_calc;
 mod tool;
 mod terrain_model;
 mod trajectory_optimiser;
+mod traj_loader;
 
 
 fn main() {
@@ -79,7 +82,7 @@ fn main() {
 
 */
 
-    independent_traj_fidelity_test();
+    sim_real_traj();
 
 }
 
@@ -411,7 +414,21 @@ fn independent_traj_fidelity_test() -> Result<(), anyhow::Error>{
     let base_trajectory = load_trajectory("data/trajectory.txt").expect("Failed to load trajectory");
 
     //Generate around 10 trajectories that are similar to the baseline provided trajectory
-    let trajectories : [Vec<[f64;3]>; 10] = 
+    let mut trajectories : [Vec<[f64;3]>; 10] = [const {vec![]}; 10];
+
+    for i in 0..10{
+        trajectories[i] = {
+            let mut clone = base_trajectory.clone();
+
+            for point in clone.iter_mut(){
+                for pnt in point.iter_mut(){
+                    *pnt += rand::random_range(-10..10) as f64
+                }
+            }
+            clone
+
+        }
+    }
 
     //Load the desired tool
     let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
@@ -422,7 +439,8 @@ fn independent_traj_fidelity_test() -> Result<(), anyhow::Error>{
 
 
     //load 9 extra baseline trajectories -- all independent (i.e. no crossed paths)
-    
+    /*
+
     //Static trajectory
     let no_movement  = vec![[302.0,2303.0,-125.0], [302.0,2303.0,-125.0]];
     //Horizontal line trajectory
@@ -450,6 +468,7 @@ fn independent_traj_fidelity_test() -> Result<(), anyhow::Error>{
     let traj_10 = vec![[250.0, 500.0,-125.0], [450.0, 500.0, 0.0], [650.0, 500.0, -200.0]];
 
     let trajectories : [Vec<[f64;3]>; 10]= [base_trajectory, no_movement, hori_line, vert_line, diag_line, triangle, rectangle, traj_8, traj_9, traj_10];
+    */
 
     //For every fidelity of interest
     for (i, setting) in fidelity_settings.iter().enumerate(){
@@ -518,6 +537,101 @@ fn independent_traj_fidelity_test() -> Result<(), anyhow::Error>{
                                         
 
     Ok(())
+}
 
 
+///Simulate all the downsampled trajectories that sit in the test_dumps folder (i.e. simulation validation)
+fn sim_real_traj() -> Result<(), anyhow::Error>{
+
+    //The filepath to the test dumps
+    const BASE_FP : &str = "../../Data/test_dumps/";
+
+
+    //The filepaths to ignore
+    const IGNORE_LIST : [&str; 2] = ["control_surface","_hidden"];
+
+    let mut filenames : Vec<String> = vec![];
+
+    for fp in fs::read_dir(BASE_FP).unwrap().into_iter(){      
+
+        let fp = fp?;
+
+        //Skip files that are in the ignore list
+        if IGNORE_LIST.contains(&fp.file_name().to_str().unwrap()){
+            continue
+        }
+
+        let filename = fp.file_name().into_string().unwrap();
+        filenames.push(filename);
+    }
+
+    //Load and sample the trajectories
+    const SAMPLE_RATE : usize = 1000;
+    let trajs : Vec<Vec<[f64;3]>> = filenames.iter().map(|filename| {
+        let traj = traj_loader::load_trajectory(&format!("{}{}/data_{}.txt", BASE_FP, filename, filename)).expect("Failed to load trajectory");
+        traj_loader::sample_trajectory(traj, SAMPLE_RATE)
+    }).collect();
+ 
+
+    //For each trajectory
+    for (i, traj) in trajs.into_iter().enumerate(){
+
+        //Load the final heightmap
+        let mut final_hmap_fp = String::new();
+        let mut max_hmap = 0;
+        for entry in glob(&format!("{}{}/hmap*.txt",BASE_FP, filenames[i])).unwrap(){
+            match entry{
+                Ok(path) =>{
+                    //If it is a heightmap file - get the number
+                    let pathstr = path.into_string().unwrap();
+
+                    let split = pathstr.split("_").last().unwrap();
+                    let val : i32 = split.replace("_", "").replace(".txt", "").parse()?;
+                    
+                    //Check to see if it is the final heightmap recorded in the test
+                    if val > max_hmap{
+                        max_hmap = val;
+                        final_hmap_fp = pathstr;
+                    }
+                }
+                Err(e) => {}
+            }
+            
+        }
+        let real_out = Heightmap::create_from_file(final_hmap_fp)?;
+
+        //Setup the simulator
+        const BASE_HMAP_FP : &str = "../../Data/test_dumps/control_surface/hmap_161.txt";
+        let base_hmap = Heightmap::create_from_file(BASE_HMAP_FP.to_string())?;
+        let tool = ToolShape::load_tool("tools/sphere.txt").expect("Failed to load tool");
+        let mut terrain_model = TerrainModel::create((30.0_f64).to_radians());
+
+        let mut sim = TerrainSim::initialise(base_hmap, tool, terrain_model, traj, None);
+
+
+        //Run the simulator
+        sim.simulate(None)?;
+
+        //Save the output 
+        const SAVE_LOC : &str = "results/";
+        let sim_out = sim.get_map();
+        sim_out.save_to_file(&format!("{}{}_simmed",SAVE_LOC,filenames[i]))?;
+
+        //Compare the output with the real measured
+        let err = error_calc::l2_norm(real_out - sim_out);
+        
+        //Report the error in the output file
+        let mut out_file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .append(true)
+        .open(format!("{}errs.txt", SAVE_LOC))?;
+
+        out_file.write_all(&format!("{} - {}\n", filenames[i], err).into_bytes())?;
+
+    }
+
+
+
+    Ok(())
 }

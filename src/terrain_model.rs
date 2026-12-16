@@ -812,19 +812,19 @@ impl TerrainSim{
 fn traj_to_pixel(traj : Vec<[f64;3]>) -> Vec<(usize, usize, f64)>{
 
     //The transformation is based on the constants used in the heightmap generator
-    const X_BASE : usize = 50;
-    const Y_BASE : usize = 2550;
+    const X_BASE : isize = -75;
+    const Y_BASE : isize = 2600;
 
     //Sandbed offset 
 
 
-    let pixel_vec : Vec<(usize, usize, f64)> = traj.iter().filter_map(|[x, y, z]| {
+    let pixel_vec : Vec<(isize, isize, f64)> = traj.iter().filter_map(|[x, y, z]| {
 
        
     
-        if let Some(x) = (*x as usize).checked_sub(X_BASE){
+        if let Some(x) = (*x as isize).checked_sub(X_BASE){
 
-            if let Some(y) = Y_BASE.checked_sub(*y as usize){
+            if let Some(y) = Y_BASE.checked_sub(*y as isize){
                 Some((x, y, *z / 1000.0))
 
             }else{
@@ -833,6 +833,10 @@ fn traj_to_pixel(traj : Vec<[f64;3]>) -> Vec<(usize, usize, f64)>{
         }else{
             Option::None
         }
+    }).collect();
+
+    let pixel_vec= pixel_vec.iter().map(|(x, y, z)|{
+        (*x as usize, *y as usize, *z)
     }).collect();
 
 
